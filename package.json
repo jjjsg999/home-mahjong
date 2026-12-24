@@ -1,0 +1,13 @@
+{
+  "name": "home-mahjong",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node -e \"console.log('Nothing to build: public/ is served as it is.')\"",
+    "dev": "WRANGLER_SEND_METRICS=false wrangler dev --port 8787",
+    "test": "node --test tests/unit/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

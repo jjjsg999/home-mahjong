@@ -1,0 +1,8 @@
+{
+  "name": "home-mahjong",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "public" },
+  "durable_objects": { "bindings": [{ "name": "TABLES", "class_name": "TableRoom" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TableRoom"] }]
+}
