@@ -1,0 +1,12 @@
+# To try on real phones
+
+These cannot be proven by the tests:
+
+1. **Pool-ball sound:** right pitch, loudness and length? How is the break shot when a hand is dealt?
+2. **Four phones in one room:** do four phones clicking together sound good, or should only one make the tile sound?
+3. **Cantonese calls** on an iPhone and on an Android phone. Some Android phones have no Cantonese voice; the game then stays silent.
+4. **Pace:** is the pause after a throw (0.6 seconds) long enough to notice a tile you want?
+5. **Tap, then tap again to throw:** any tiles thrown by mistake?
+6. **Drops:** lock a phone for ten seconds, answer a call, switch to WhatsApp, walk out of Wi-Fi range. The table should stop, then carry on.
+7. **Seats:** do the seats on screen match who sits where?
+8. **Playing apart:** Singapore and Hong Kong at one table.

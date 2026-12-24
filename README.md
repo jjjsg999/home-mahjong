@@ -1,0 +1,17 @@
+# 何家雀王大賽 · Family Mahjong Championship
+
+Hong Kong 13-tile mahjong for four people, each on their own phone. One person opens a table, the others scan the code or open the link.
+Traditional Chinese by default, English as an option. Live at https://home-mahjong.jjjsg999.workers.dev
+
+- Rules as built: [docs/RULES.md](docs/RULES.md)
+- What to try on real phones: [docs/PLAYTEST.md](docs/PLAYTEST.md)
+- Working notes: [CLAUDE.md](CLAUDE.md)
+
+Every push to `main` is published by Cloudflare. The game is one Worker: it serves `public/` and keeps one Durable Object for each table.
+
+    npm install
+    npm run dev        # http://localhost:8787
+    npm test           # the rules and the room
+    python3 tests/browser/match.py   # a whole match by four phones, with reloads, drops and server restarts
+
+Tile characters: LXGW WenKai TC. Other lettering: Hanken Grotesk, Rozha One. All under the SIL Open Font License 1.1. QR codes: qrcode-generator (MIT). Everything else, including the tiles and the sounds, was made for this game.

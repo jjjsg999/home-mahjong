@@ -1,0 +1,217 @@
+import { kindOf, PAY, CAPS } from './rules.js';
+import { put } from './tiles.js';
+import { T, F, SAY } from './text.js';
+import { Net, VERSION } from './net.js';
+import { sound, clack, breakShot, chime, speak, wake, hasVoice } from './sound.js';
+import qrcode from './qr.js';
+
+const $ = id => document.getElementById(id), esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const WIND = '東南西北', COL = ['#e4503c', '#f2ab2e', '#58b1ec', '#b98af0'], LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+const store = { get(k, d = '') { try { return localStorage.getItem('hjw-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('hjw-' + k, v); } catch {} } };
+let lang = store.get('lang', 'zh') === 'en' ? 'en' : 'zh', name = store.get('name');
+let net = null, online = true, R = null;          // the line, whether it is up, and the last thing the room said
+let invite = /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '', said = null, busy = false;
+let pick = null, choose = null, sent = -1, panel = null, results = -1, slow = false, asked = { q: -1, at: 0 }, seenEv = null, sure = '', offAt = 0, lobbyKey = '';
+const t = () => T[lang], pts = n => n.toLocaleString('en');
+const who = p => { const s = R.seats[p]; return !s ? t().empty : s.bot ? t().bots[s.bot] : s.name || (p === R.me ? t().you : t().winds[p]); }, whoYou = p => p === R.me && lang === 'en' ? 'You' : who(p);
+const rel = p => (p - R.me + 4) % 4, isHost = () => R.host === R.me;
+put(document);
+
+/* ---------- fitting the table to the screen ---------- */
+let L = {}; const COLS = 19, ROWS = 6, SPOTS = [];
+for (let r = 0; r < 3; r++) { const x0 = r, x1 = COLS - 1 - r, y0 = r, y1 = ROWS - 1 - r; for (let x = x0; x <= x1; x++) SPOTS.push([x, y1]); for (let y = y1 - 1; y >= y0; y--) SPOTS.push([x1, y]); for (let x = x1 - 1; x >= x0; x--) SPOTS.push([x, y0]); for (let y = y0 + 1; y < y1; y++) SPOTS.push([x0, y]); }
+function fit() {
+  const vw = innerWidth, vh = innerHeight, turned = matchMedia('(pointer:coarse)').matches && vh > vw;
+  let W = turned ? vh : vw, H = turned ? vw : vh; W = Math.min(W, H * 2.35); H = Math.min(H, W / 1.5);
+  const u = H / 390, hw = Math.min((W - 22 * u) / 14.95, 50 * u), top = 54 * u, bottom = H - hw * 1.36 - 44 * u, side = 104 * u;
+  const dw = Math.min((W - 2 * side) / (COLS * 1.04), (bottom - top) / (ROWS * 1.43)), rw = COLS * dw * 1.04, rh = ROWS * dw * 1.43, x = (W - rw) / 2, y = top + (bottom - top - rh) / 2;
+  L = { W, H, u, hw, dw, turned, side: x - 10 * u, tall: bottom - top, tw: Math.min(27 * u, (W - 300 * u) / 15) };
+  const st = $('stage').style; Object.entries({ W, H, hw, dw, rx: x, ry: y, rw, rh, sw: x - 10 * u, st: top, sb: H - bottom }).forEach(([k, v]) => st.setProperty('--' + k, v.toFixed(2) + 'px')); st.setProperty('--u', u.toFixed(4));
+  document.body.classList.toggle('turned', turned);
+}
+addEventListener('resize', () => { fit(); cache.clear(); draw(); });
+
+/* ---------- drawing the table ---------- */
+const cache = new Map(), html = (id, h) => { if (cache.get(id) !== h) { cache.set(id, h); $(id).innerHTML = h; } };
+const face = k => `<svg viewBox="0 0 60 80" aria-hidden="true"><use href="#k${k}"/></svg>`, edge = p => `style="--e:${COL[p]}"`;
+const tile = (id, cls = '', more = '') => `<i class="t ${cls}" ${more}>${face(kindOf(id))}</i>`;
+const meld = (m, p) => { const c = edge(p), b = `<i class="t back" ${c}></i>`; return m.type === 'ckong' ? `<span class="meld four">${b}${tile(m.tiles[0], '', c)}${tile(m.tiles[1], '', c)}${b}</span>`
+  : m.type === 'kong' ? `<span class="meld">${tile(m.tiles[0], '', c)}<span class="pile">${tile(m.tiles[1], '', c)}${tile(m.tiles[3], 'up', c)}</span>${tile(m.tiles[2], '', c)}</span>` : `<span class="meld">${m.tiles.map(id => tile(id, '', c)).join('')}</span>`; };
+const flowers = (v, p) => `<div class="fl">${v.seats[p].flowers.map(id => tile(id, '', edge(p))).join('')}</div>`;
+function person(v, p) {
+  const on = v.phase === 'turn' && v.turn === p, owes = v.seats.some(x => x.liable === p);
+  return `<div class="who ${on ? 'on' : ''}" style="--c:${COL[p]}"><b class="wind">${WIND[v.seats[p].wind]}</b><span class="nm">${esc(who(p))}</span><span class="pt">${pts(v.scores[p])}</span>${p === v.dealer ? '<span class="tag deal">莊</span>' : ''}${owes ? '<span class="tag bao">包</span>' : ''}${on && p !== R.me && slow && !R.seats[p].bot ? `<button class="nudge" data-a="nudge">${t().nudge}</button>` : ''}</div>`;
+}
+const screen = () => !R ? 'home' : R.phase === 'lobby' ? 'lobby' : 'table';
+function draw() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-HK' : 'en'; document.title = lang === 'zh' ? '何家雀王大賽' : 'Family Mahjong Championship';
+  const sc = screen(); if (document.body.dataset.screen !== sc) { document.body.dataset.screen = sc; scrollTo(0, 0); }
+  const down = sc === 'lobby' && !online && Date.now() - offAt > 900; $('net').hidden = !down; $('net').textContent = down ? t().re : '';
+  $('home').hidden = sc !== 'home'; $('front').hidden = sc !== 'lobby'; stayAwake(sc === 'table');
+  if (sc === 'home') return home(); if (sc === 'lobby') return lobby();
+  const v = R.v, me = R.me, o = R.paused || sent === v.q ? null : v.ask, at = d => (me + d) % 4;
+  for (const [id, p] of [['right', at(1)], ['top', at(2)], ['left', at(3)]]) {
+    const ms = v.seats[p].melds, wide = ms.some(m => m.type === 'ckong') ? 4.05 : 3.1, mw = id === 'top' ? L.tw : Math.min(27 * L.u, (L.side - 4 * L.u) / wide, (L.tall - 100 * L.u) / (1.6 * Math.max(3, ms.length)));
+    html(id, person(v, p) + flowers(v, p) + `<div class="melds" style="--mw:${mw.toFixed(1)}px">${ms.map(m => meld(m, p)).join('')}</div>`);
+  }
+  html('mine', person(v, me) + flowers(v, me));
+  html('ring', v.thrown.map((d, i) => { const [x, y] = SPOTS[i] || SPOTS.at(-1), fresh = d.id === v.fresh && !o; return tile(d.id, fresh ? `fresh f${rel(d.by)}` : '', `style="--x:${x};--y:${y};--e:${COL[d.by]};--ox:${x < 9 ? 20 : 80}%;--oy:${y < 3 ? 0 : 100}%"`); }).join(''));
+  html('mid', `<div class="rose">${[2, 1, 3, 0].map(d => `<b class="w${d} ${v.phase === 'turn' && v.turn === at(d) ? 'on' : ''}" style="--c:${COL[at(d)]}">${WIND[v.seats[at(d)].wind]}</b>`).join('')}</div><div class="count"><b>${v.left}</b> ${t().tiles}</div><div class="rnd">${t().roundOf(t().winds[v.round], (v.dealer - v.first + 4) % 4 + 1)}</div>`);
+  const mine = v.seats[me].hand || [], fresh = v.phase === 'turn' ? v.drawn : null, hand = mine.filter(id => id !== fresh), want = v.claimed && o ? (o.pong || o.kong ? [kindOf(v.claimed.id)] : (o.chow || []).flat()) : [];
+  const one = (id, extra = '') => `<button class="slot ${extra} ${pick === id ? 'picked' : ''} ${want.includes(kindOf(id)) ? 'want' : ''}" data-tile="${id}" aria-label="${esc(t().tile(kindOf(id)))}">${tile(id, 'stand', edge(me))}</button>`;
+  html('hand', `<div class="melds">${v.seats[me].melds.map(m => meld(m, me)).join('')}</div><div class="own">${hand.map(id => one(id)).join('')}${fresh !== null ? one(fresh, 'new') : ''}</div>`);
+  acts(v, o); clock(v); sheet(v);
+}
+const btn = (a, c, label) => `<button class="act ${a}" data-a="${a}"><b>${c}</b>${lang === 'en' ? `<small>${label}</small>` : ''}</button>`;
+function acts(v, o) {
+  let h = '', hint = '', strong = false; if (!o) choose = null;
+  if (choose) h = choose.map((c, i) => `<button class="opt" data-opt="${i}">${c.tiles.map(k => `<i class="t">${face(k)}</i>`).join('')}</button>`).join('') + btn('undo', '返', t().undo);
+  else if (o) {
+    if (o.win) h += btn('win', o.throw ? '自摸' : '糊', t().win);
+    if (o.kongs?.length || o.kong) h += btn('kong', '槓', t().kong);
+    if (o.pong) h += btn('pong', '碰', t().pong);
+    if (o.chow?.length) h += btn('chow', '上', t().chow);
+    if (!o.throw) h += btn('pass', '過', t().pass);
+    strong = o.short != null; hint = esc(strong ? t().short(o.short) : o.throw ? t().yourTurn : t().decide(t().tile(kindOf(v.claimed.id))));
+  } else if (v.waiting) hint = `${t().someone}${slow ? ` <button class="nudge" data-a="nudge">${t().nudge}</button>` : ''}`;
+  if (o && !o.throw) h = `<span class="take">${tile(v.claimed.id, '', edge(v.claimed.from))}</span>` + h;
+  html('acts', h); html('hint', hint); $('hint').classList.toggle('strong', strong);
+}
+let clockAt = 0, clockOf = 0;
+function clock(v) { const on = R.clock && !R.paused && (v.phase === 'turn' || v.phase === 'claim'); $('clock').hidden = !on; $('clock').classList.toggle('me', !!v.ask); }
+setInterval(() => { // the clock bar, and offering a nudge once someone has been slow for a while
+  if (screen() !== 'table') return; if (!$('clock').hidden) { const n = Math.max(0, clockAt - Date.now()); $('clock').style.setProperty('--p', n / clockOf * 100 + '%'); $('clock').classList.toggle('low', n < 6000); }
+  const now = !R.paused && Date.now() - asked.at > 8000 && (R.v.phase === 'turn' || R.v.phase === 'claim'); if (now !== slow) { slow = now; draw(); }
+}, 200);
+
+/* ---------- sheets over the table ---------- */
+const stamp = (txt, c) => `<span class="stamp ${c}">${txt}</span>`;
+function sheet(v) {
+  const off = !online && Date.now() - offAt > 900, lost = R.paused ? R.seats.map((p, i) => p.lost ? i : -1).filter(i => i >= 0) : [];
+  const kind = off ? 'off' : panel || (R.phase === 'end' ? 'end' : lost.length ? 'lost' : v.phase === 'over' && results === v.q ? 'result' : null), el = $('sheet');
+  el.hidden = !kind; if (!kind) { cache.delete('sheet'); el.innerHTML = ''; el.dataset.kind = ''; return; } el.dataset.kind = kind;
+  html('sheet', { off: () => `<div class="lost" style="--c:#f6c453"><b class="wind">…</b><h2>${t().re}</h2><p>${t().reNote}</p><button data-a="quit">${t().leave}</button></div>`,
+    lost: () => `<div class="lost" style="--c:${COL[lost[0]]}"><b class="wind">…</b><h2>${t().lost(esc(lost.map(who).join(t().and)))}</h2><p>${t().lostNote}${isHost() ? '' : '<br>' + t().hostEnds}</p><div class="two">${isHost() ? `<button data-a="endGame">${sure === 'end' ? t().endSure : t().endGame}</button>` : ''}<button data-a="menu">${t().menu}</button></div></div>`,
+    result: () => result(v), end: () => final(v), menu, list }[kind]());
+}
+function result(v) {
+  const r = v.result, rows = [0, 1, 2, 3].map(i => ((r.draw ? v.dealer : r.winner) + i) % 4), done = R.ready.includes(R.me);
+  return `<div class="res"><div class="rows">${rows.map(p => { const q = v.seats[p], d = r.pay[p], win = p === r.winner; return `<div class="row ${win ? 'winner' : ''}"><div class="line" style="--c:${COL[p]}"><b class="wind">${WIND[q.wind]}</b><span class="nm">${esc(who(p))}</span>${flowers(v, p)}${R.ready.includes(p) ? '<span class="ok" aria-label="Ready">✓</span>' : ''}<span class="pt">${pts(v.scores[p])}</span><span class="d ${d > 0 ? 'plus' : d < 0 ? 'minus' : ''}">${d ? (d > 0 ? '+' : '−') + Math.abs(d) : ''}</span></div>
+    <div class="tiles">${q.melds.map(m => meld(m, p)).join('')}<span class="meld">${(q.hand || []).map(id => tile(id, '', edge(p))).join('')}</span>${win ? tile(r.id, 'winning', edge(r.self ? p : r.from)) : ''}${r.liable === p ? stamp('包牌', 'b') : p === r.from ? stamp('出銃', '') : ''}</div></div>`; }).join('')}</div>
+    <div class="score"><h2>${r.draw ? t().drawn : (r.self ? t().wonSelf : t().won)(esc(whoYou(r.winner)))}</h2>${r.draw ? `<p>${t().drawnNote}</p>` : `<ul>${r.lines.map(l => `<li><span>${F[l[0]][lang === 'zh' ? 1 : 0]}${lang === 'en' ? ` <em>${F[l[0]][1]}</em>` : ''}</span><b>${r.limit ? (lang === 'zh' ? '爆棚' : t().limit) : l[1]}</b></li>`).join('')}</ul><div class="sum"><span>${t().total}${r.raw > r.faan ? `<small>${t().capAt(r.faan)}</small>` : ''}</span><b>${r.raw}</b> ${t().faan}</div><p>${paid(r)}</p>`}
+    <button class="go" data-a="ready" ${done ? 'disabled' : ''}>${done ? t().readyN(R.ready.length) : t().ready}</button></div></div>`;
+}
+function paid(r) {
+  const x = pts(Math.max(...r.pay)); if (r.liable !== null) return t().payBao(esc(whoYou(r.liable)), t().whys[r.why], x);
+  return r.self ? t().payAll(pts(-Math.min(...r.pay))) : (r.rob ? t().payRob : t().pays)(esc(whoYou(r.from)), x);
+}
+function final(v) {
+  const order = [0, 1, 2, 3].sort((a, b) => v.scores[b] - v.scores[a]), top = v.scores[order[0]];
+  return `<div class="fin"><h2>${t().end}</h2><ol>${order.map(p => { const d = v.scores[p] - v.start, king = v.scores[p] === top && d > 0; return `<li style="--c:${COL[p]}" class="${king ? 'king' : ''}"><b class="wind">${order.findIndex(q => v.scores[q] === v.scores[p]) + 1}</b><span class="nm">${esc(who(p))}${king ? `<svg viewBox="0 0 48 33" aria-hidden="true"><use href="#crown" width="48" height="33"/></svg><em>${t().king}</em>` : ''}</span><span class="pt">${pts(v.scores[p])}</span><span class="d ${d < 0 ? 'minus' : d ? 'plus' : ''}">${d < 0 ? '−' : d ? '+' : ''}${pts(Math.abs(d))}</span></li>`; }).join('')}</ol><div class="two"><button class="go" data-a="again">${t().again}</button><button data-a="quit">${t().leave}</button></div></div>`;
+}
+const toggle = (a, l, on) => `<button class="sw" data-a="${a}" role="switch" aria-checked="${on}"><span>${l}</span><i></i></button>`;
+const menu = () => `<div class="menu"><div><h2>${t().menu}</h2>${toggle('tileSound', t().sounds, sound.tiles)}${toggle('calls', t().calls, sound.calls)}<p>${sound.calls && !hasVoice() ? t().noVoice : t().callNote}</p></div><div><button data-a="list">${t().list}</button><button data-a="lang">${t().other}</button>${isHost() && R.phase === 'play' ? `<button data-a="endGame">${sure === 'end' ? t().endSure : t().endGame}</button>` : ''}<button data-a="leave">${sure === 'leave' ? t().leaveSure : t().leave}</button><button class="go" data-a="close">${t().close}</button></div></div>`;
+function list() {
+  const nm = k => `${F[k][lang === 'zh' ? 1 : 0]}${lang === 'en' ? ` <em>${F[k][1]}</em>` : ''}`, rows = Object.keys(PAY).filter(n => n <= (R ? R.set.cap : 13));
+  return `<div class="list"><header><h2>${t().list}</h2><button class="go" data-a="close">${t().close}</button></header><div class="body"><p>${t().others}</p><ul>${Object.keys(F).filter(k => F[k][2]).map(k => `<li><span>${nm(k)}</span><b>${F[k][2]}</b></li>`).join('')}</ul><h3>${t().limitHead}</h3><ul>${Object.keys(F).filter(k => !F[k][2]).map(k => `<li><span>${nm(k)}</span></li>`).join('')}</ul><h3>${t().payHead}</h3><table><tr><th>${t().faan}</th>${rows.map(n => `<td>${n}</td>`).join('')}</tr><tr><th>${t().off1}</th>${rows.map(n => `<td>${PAY[n][0]}</td>`).join('')}</tr><tr><th>${t().off2}</th>${rows.map(n => `<td>${PAY[n][1]}</td>`).join('')}</tr></table>${!R || R.set.bao ? `<h3>${t().baoHead}</h3><p>${t().baoRule}</p>` : ''}</div></div>`;
+}
+
+/* ---------- before the table ---------- */
+function home() {
+  for (const e of document.querySelectorAll('[data-t]')) e.textContent = t()[e.dataset.t];
+  $('name').placeholder = $('name').ariaLabel = t().name; $('code').placeholder = $('code').ariaLabel = t().codeIn; if (document.activeElement !== $('name')) $('name').value = name;
+  $('invite').hidden = !invite; $('invite').textContent = invite ? t().invited(invite) : ''; $('openB').className = invite ? '' : 'go'; $('joinLink').hidden = !invite; $('joinLink').textContent = invite ? t().joinCode(invite) : ''; $('typed').hidden = !!invite;
+  $('home').classList.toggle('busy', busy); const el = $('said'); el.innerHTML = busy ? `${t().connecting} <button data-a="cancel">${t().cancel}</button>` : !said ? '' : said.lost ? `${t().fullTake}<span class="seats">${said.lost.map(s => `<button data-take="${s.seat}">${esc(t().takeSeat(s.name || t().winds[s.seat]))}</button>`).join('')}</span>` : said.k === 'old' ? `${t().old} <button data-a="reload">${t().reload}</button>` : esc(typeof t()[said.k] === 'function' ? t()[said.k](said.code) : t()[said.k]);
+}
+const initial = n => { const c = [...n]; return /[\u3400-\u9fff]/.test(c.at(-1)) ? c.at(-1) : (c[0] || '?').toUpperCase(); }; // 阿何 and 阿傑 differ in the last character
+const qrs = {}; function qr(link) { if (!qrs[link]) { const q = qrcode(0, 'M'); q.addData(link); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; qrs[link] = `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR"><path d="${d}" fill="#17321f" shape-rendering="crispEdges"/></svg>`; } return qrs[link]; }
+const link = () => `${location.origin}/#${R.code}`;
+function lobby() {
+  const host = isHost(), n = R.seats.filter(Boolean).length, gone = R.seats.findIndex(p => p && !p.here), bots = R.seats.some(p => p?.bot), dis = host ? '' : 'disabled';
+  const seg = (k, l, opts) => `<div class="seg"><span>${l}</span><div role="group" aria-label="${l}">${opts.map(([val, txt]) => `<button data-set="${k}" data-val="${val}" aria-pressed="${R.set[k] === val}" ${dis}>${txt}</button>`).join('')}</div></div>`;
+  const seat = d => { const p = (R.me + d) % 4, s = R.seats[p], pos = ['', t().right, t().across, t().left][d]; return `<div class="seat s${d}"><button data-sit="${p}" class="${s ? '' : 'gone'} ${s && !s.here ? 'dim' : ''}" style="--c:${COL[p]}" ${d ? '' : 'disabled'}><b class="wind">${s ? esc(initial(who(p))) : '？'}</b><span><strong>${esc(who(p))}</strong><small>${s && !s.here ? t().away : p === R.host && s ? t().host : pos}</small></span></button>${host && s && d ? `<button class="x" data-kick="${p}" aria-label="${esc(t().remove(who(p)))}">×</button>` : ''}</div>`; };
+  const h = `<div class="lob"><section class="inv"><button class="back" data-a="quit">${t().back}</button><button class="lang" data-a="lang">${t().other}</button><h1>${n < 4 ? ['', '一缺三', '二缺二', '三缺一'][n] : '四腳齊'}</h1><div class="qr">${qr(link())}</div><p>${t().scan}</p><div class="code" aria-label="${t().code} ${R.code}">${[...R.code].map(c => `<b>${c}</b>`).join('')}</div><button class="share" data-a="share">${t().share}</button></section>
+    <section class="tab"><h2>${t().seats}</h2><div class="round">${seat(2)}${seat(3)}<div class="mat">${'<i class="t"></i>'.replace('></i>', `>${face(18)}</i>`)}</div>${seat(1)}${seat(0)}</div><p class="sm">${t().seatHint}</p>
+    ${host && n < 4 ? `<button class="link" data-a="fill">${t().fill}</button>` : host && bots ? `<button class="link" data-a="unfill">${t().unfill}</button>` : ''}
+    <button class="go big" data-a="start" ${host && n === 4 && gone < 0 ? '' : 'disabled'}>${n < 4 ? t().wait(4 - n) : gone >= 0 ? t().waitBack(esc(who(gone))) : host ? t().start : t().waitHost}</button>
+    <h2>${t().rules}${host ? '' : `<small>${t().hostSets}</small>`}</h2>${seg('cap', t().cap, CAPS.map(c => [c, `${c} ${t().faan}`]))}${seg('flowers', t().flowers, [[true, t().yes], [false, t().no]])}${seg('bao', t().bao, [[true, t().on], [false, t().off]])}${seg('rounds', t().length, [[1, t().r1], [4, t().r4]])}${seg('clock', t().clock, [[0, t().c0], [20, t().c20]])}
+    <div class="foot"><p class="sm">${t().min3}</p><button class="link" data-a="list">${t().list}</button></div>${toggle('calls', t().callsHere, sound.calls)}<p class="sm">${t().callNote}</p></section></div>${panel === 'list' ? `<div class="over">${list()}</div>` : ''}`;
+  if (h !== lobbyKey) { lobbyKey = h; $('front').innerHTML = h; }
+}
+
+/* ---------- the line to the room ---------- */
+function connect(code, { create = false, take = null } = {}) {
+  if (!name.trim()) { said = { k: 'needName' }; draw(); $('name').focus(); return; }
+  net?.close(); busy = true; said = null; online = true; R = null; seenEv = null; lobbyKey = ''; draw();
+  net = new Net(code, { create, take, name: () => name.trim() }, { message: heard, line(ok) { if (ok === online) return; online = ok; offAt = Date.now(); if (!ok) setTimeout(() => R && draw(), 950); if (R) draw(); } });
+}
+function openTable() { connect(Array.from(crypto.getRandomValues(new Uint8Array(4)), b => LETTERS[b % LETTERS.length]).join(''), { create: 'new' }); }
+function home0(why) { net?.close(); net = null; R = null; busy = false; panel = null; pick = choose = null; sent = -1; said = why || null; lobbyKey = ''; cache.clear(); draw(); }
+function heard(m) {
+  if (m.k === 'nudge') return nudged(m);
+  if (m.k === 'none') { const code = net.code; if (net.resume) { invite = ''; history.replaceState(null, '', location.pathname); return home0({ k: 'gone' }); } return home0({ k: 'none', code }); }
+  if (m.k === 'taken') return openTable();
+  if (m.k === 'full') { invite = invite || net.code; return home0(m.lost.length ? { k: 'full', lost: m.lost, code: net.code } : { k: 'full' }); }
+  if (m.k === 'kicked' || m.k === 'moved') { if (m.k === 'kicked') { store.set('last', ''); invite = ''; history.replaceState(null, '', location.pathname); } return home0(m); }
+  if (m.k === 'old') { let tried = false; try { tried = sessionStorage.getItem('hjw-old') === String(VERSION); sessionStorage.setItem('hjw-old', VERSION); } catch {} if (!tried) return location.reload(); return home0({ k: 'old' }); }
+  if (m.k !== 'room') return;
+  const first = !R, was = R; R = m; busy = false; invite = '';
+  if (first) { store.set('last', m.code); history.replaceState(null, '', '#' + m.code); if (!sound.chosen) sound.calls = isHost(); fit(); }
+  if (m.phase === 'lobby') { panel = panel === 'list' ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
+  const v = m.v; if (was && was.phase === 'lobby') { panel = null; cache.clear(); fit(); if (L.turned) { $('turn').hidden = false; setTimeout(() => { $('turn').hidden = true; }, 2200); } }
+  if (v.q !== asked.q) { asked = { q: v.q, at: Date.now() }; slow = false; choose = null; if (sent !== v.q) sent = -1; } else if (sent === v.q && v.ask) sent = -1;
+  if (pick !== null && !(v.seats[m.me].hand || []).includes(pick)) pick = null;
+  if (m.clock) { clockAt = Date.now() + m.clock.left; clockOf = m.clock.of; }
+  if (v.phase === 'over' && results !== v.q) { const q = v.q, show = () => { if (R?.v?.q !== q || results === q) return; results = q; if (!R.v.result.draw) chime(R.v.result.winner === R.me); draw(); }; if (!was?.v || was.v.phase === 'over') results = q; else setTimeout(show, 1600); }
+  news(v, first || (was && was.phase === 'lobby' && v.hand > 1)); draw();
+}
+const CALL = { pong: ['碰', '碰'], kong: ['槓', '槓'], chow: ['上', '上'], win: ['糊', '食糊'], self: ['自摸', '自摸'] };
+function news(v, quiet) { // sounds and calls for whatever has happened since last time
+  const end = v.ev.at(-1)?.n ?? 0; if (seenEv === null) seenEv = quiet ? end : 0; if (end < seenEv) seenEv = 0;
+  for (const e of v.ev) { if (e.n <= seenEv) continue; seenEv = e.n;
+    if (e.t === 'deal') breakShot(); else if (e.t === 'throw') { if (e.seat !== R.me) clack(); speak(SAY(kindOf(e.id))); } else if (e.t === 'draw') { if (e.seat === R.me) clack(.4, .05); }
+    else if (CALL[e.t]) { clack(1); speak(CALL[e.t][1], true); burst(e.seat, CALL[e.t][0], e.t); } }
+}
+const pop = (cls, p, txt, ms) => { const b = document.createElement('div'); b.className = `${cls} b${rel(p)}`; b.style.setProperty('--c', COL[p]); b.textContent = txt; $('stage').append(b); setTimeout(() => b.remove(), ms); };
+const burst = (p, txt, kind) => pop(`burst ${kind}`, p, txt, kind === 'win' || kind === 'self' ? 1700 : 1000);
+function nudged(m) {
+  if (m.to === null || (m.from === R.me && m.to !== R.me)) return pop('shout', R.me, t().nudged, 1600);
+  if (m.to !== R.me) return; pop('shout', m.from, t().hurry, 2200); speak('快啲啦', true); clack(1); clack(1, .16); try { navigator.vibrate?.([70, 40, 70]); } catch {} $('stage').classList.add('shake'); setTimeout(() => $('stage').classList.remove('shake'), 700);
+}
+function mine(a) { const v = R?.v; if (!v || R.paused || sent === v.q || !v.ask || !online) return; if (net.send({ k: 'act', q: v.q, a })) { sent = v.q; choose = null; pick = null; const q = v.q; setTimeout(() => { if (sent === q && R?.v?.q === q) { sent = -1; draw(); } }, 2500); draw(); } }
+let lock = null; async function stayAwake(on) { try { if (on && !lock && navigator.wakeLock && !document.hidden) { lock = 'asking'; lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else if (!on && lock?.release) { const l = lock; lock = null; await l.release(); } } catch { lock = null; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); if (screen() === 'table') stayAwake(true); } });
+
+/* ---------- pressing things ---------- */
+const twice = (k, f) => () => { if (sure === k) { sure = ''; f(); } else { sure = k; draw(); setTimeout(() => { if (sure === k) { sure = ''; if (R) draw(); } }, 4000); } };
+function quit() { net?.send({ k: 'leave' }); net?.close(); store.set('last', ''); invite = ''; history.replaceState(null, '', location.pathname); home0(); }
+const DO = {
+  open: openTable, cancel: () => home0(), reload: () => location.reload(), quit, leave: twice('leave', quit), lang() { lang = lang === 'zh' ? 'en' : 'zh'; store.set('lang', lang); cache.clear(); lobbyKey = ''; draw(); },
+  joinLink() { connect(invite, { create: true }); }, join() { const c = $('code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) { said = { k: 'needCode' }; draw(); return $('code').focus(); } connect(c); },
+  start() { net.send({ k: 'start' }); }, fill() { net.send({ k: 'fill', on: true }); }, unfill() { net.send({ k: 'fill', on: false }); },
+  async share() { const b = document.querySelector('.share'); try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: document.title, text: t().shareText, url: link() }); await navigator.clipboard.writeText(link()); } catch (e) { if (e?.name === 'AbortError') return; b.textContent = link(); return; } b.textContent = t().copied; setTimeout(() => { if (b.isConnected) b.textContent = t().share; }, 1800); },
+  pass() { mine({ t: 'pass' }); }, win() { mine({ t: 'win' }); }, pong() { mine({ t: 'pong' }); }, undo() { choose = null; draw(); },
+  chow() { const o = R.v.ask, k = kindOf(R.v.claimed.id); if (o.chow.length === 1) return mine({ t: 'chow', pair: o.chow[0] }); choose = o.chow.map(p => ({ a: { t: 'chow', pair: p }, tiles: [...p, k].sort((a, b) => a - b) })); draw(); },
+  kong() { const o = R.v.ask; if (!o.throw) return mine({ t: 'kong' }); if (o.kongs.length === 1) return mine({ t: 'kong', k: o.kongs[0].k }); choose = o.kongs.map(g => ({ a: { t: 'kong', k: g.k }, tiles: [g.k] })); draw(); },
+  nudge() { net.send({ k: 'nudge' }); asked.at = Date.now(); slow = false; draw(); }, ready() { net.send({ k: 'ready' }); }, again() { net.send({ k: 'again' }); },
+  menu() { panel = 'menu'; draw(); }, list() { panel = 'list'; draw(); }, close() { panel = null; sure = ''; draw(); }, endGame: twice('end', () => { net.send({ k: 'end' }); panel = null; }),
+  tileSound() { sound.tiles = !sound.tiles; clack(); draw(); }, calls() { sound.calls = !sound.calls; speak('碰', true); draw(); },
+};
+document.addEventListener('click', e => {
+  wake(); const b = e.target.closest('button'), d = b?.dataset; if (!b || b.disabled) return;
+  if (d.tile) { const id = +d.tile, o = !R.paused && sent !== R.v.q && R.v.ask; if (pick === id && o?.throw) { clack(); return mine({ t: 'throw', id }); } pick = pick === id ? null : id; clack(.25); return draw(); }
+  if (d.opt) return mine(choose[+d.opt].a);
+  if (d.set) return net.send({ k: 'set', set: { ...R.set, [d.set]: d.val === 'true' ? true : d.val === 'false' ? false : +d.val } });
+  if (d.sit) return net.send({ k: 'sit', seat: +d.sit }); if (d.kick) return net.send({ k: 'kick', seat: +d.kick });
+  if (d.take) return connect(said.code, { take: +d.take });
+  DO[d.a]?.();
+});
+$('name').addEventListener('input', e => { name = [...e.target.value].slice(0, 12).join(''); store.set('name', name); if (said?.k === 'needName') { said = null; draw(); } });
+$('name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); invite ? DO.joinLink() : DO.open(); } });
+$('code').addEventListener('input', e => { const p = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); if (p !== e.target.value) e.target.value = p; });
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); DO.join(); } });
+addEventListener('hashchange', () => { const c = /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : ''; if (c && c !== R?.code) { invite = c; home0(); } });
+
+fit(); draw();
+if (invite && invite === store.get('last') && name.trim()) { connect(invite); net.resume = true; } // a reload goes straight back to the table
+if (/[?&]test=1/.test(location.search)) window.__t = { get R() { return R; }, get L() { return L; }, get net() { return net; }, get panel() { return panel; }, act: mine, heard };
