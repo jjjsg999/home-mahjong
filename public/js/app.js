@@ -212,6 +212,6 @@ $('code').addEventListener('input', e => { const p = e.target.value.toUpperCase(
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); DO.join(); } });
 addEventListener('hashchange', () => { const c = /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : ''; if (c && c !== R?.code) { invite = c; home0(); } });
 
-fit(); draw();
+fit(); draw(); window.__up = true; try { sessionStorage.removeItem('hjw-retry'); } catch {}
 if (invite && invite === store.get('last') && name.trim()) { connect(invite); net.resume = true; } // a reload goes straight back to the table
 if (/[?&]test=1/.test(location.search)) window.__t = { get R() { return R; }, get L() { return L; }, get net() { return net; }, get panel() { return panel; }, act: mine, heard };

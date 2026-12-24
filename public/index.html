@@ -41,6 +41,10 @@
 <div id="turn" hidden><svg viewBox="0 0 100 70" fill="none" stroke="#f6c453" stroke-width="5"><rect x="12" y="14" width="76" height="42" rx="8"/><path d="M76 30v10" stroke-linecap="round"/></svg><span data-t="turnPhone"></span></div>
 </main>
 <div id="net" hidden role="status"></div>
+<script>{ // Right after a publish a file can be missing for a moment. Try again by itself, a few times at most.
+let n=9;try{n=+(sessionStorage.getItem('hjw-retry')||0)}catch{}let once=false;
+const again=()=>{if(window.__up||once||n>4)return;once=true;try{sessionStorage.setItem('hjw-retry',n+1)}catch{return}setTimeout(()=>location.reload(),900*(n+1))};
+addEventListener('error',e=>{if(e.target.tagName==='SCRIPT')again()},true);setTimeout(again,10000)}</script>
 <script type="module" src="/js/art.js"></script>
 <script type="module" src="/js/app.js"></script>
 </body></html>
