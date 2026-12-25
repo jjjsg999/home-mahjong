@@ -64,7 +64,7 @@ export class TableRoom extends DurableObject {
   createFamily(names) { return this.book.create(names); }
   setCoach(id, on) { return this.book.setCoach(id, on); }
   sync(members) { return this.book.sync(members); }
-  peek() { return this.room.peek(); }
+  peek() { return this.room.peek(Date.now()); }
   read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'size' ? b.size() : b.everything() : null; }
 
   async alarm() {

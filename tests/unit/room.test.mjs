@@ -99,7 +99,7 @@ const OURS = 'abcdefghij12'; class Ours extends World { make(data) { super.make(
 test("a group's own table: the first person in opens it, the rest join, in any order and with no code", () => {
   const w = new Ours(40); w.come('c', 3); assert.equal(w.phones.c.room.host, w.phones.c.room.me); w.come('a', 1); w.come('d', 4); w.come('b', 2);
   assert.equal(w.phones.b.room.seats.filter(p => p?.here).length, 4); assert.equal(w.phones.b.room.code, GROUP); assert.equal(w.phones.b.room.rec, true); assert.ok(!JSON.stringify(w.phones.b.log).includes(OURS), 'the key is never sent back');
-  assert.deepEqual(w.room.peek().people.map(p => p.m).sort(), [1, 2, 3, 4]); w.say('c', { k: 'start' }); assert.equal(w.room.d.phase, 'play'); assert.equal(w.room.peek().phase, 'play');
+  assert.deepEqual(w.room.peek(w.now).people.map(p => p.m).sort(), [1, 2, 3, 4]); w.say('c', { k: 'start' }); assert.equal(w.room.d.phase, 'play'); assert.equal(w.room.peek(w.now).phase, 'play');
   assert.deepEqual(last(w.come('e', 5), 'full').lost, []);
 });
 test("a group's own table: nobody gets in without the group's key", () => { const w = new Ours(41); assert.ok(last(w.join('x', 'token-xxxx', { create: true }), 'none')); assert.ok(last(w.join('y', 'token-yyyy', { create: 'new' }), 'none')); assert.equal(w.room.empty, true); });
@@ -156,3 +156,8 @@ test("a friend with the pass from the QR code: in for this sitting only, never a
   for (const c of 'gab') w.say(c, { k: 'leave' }); assert.equal(w.room.empty, true); assert.ok(last(guest('g', pass, { create: true }), 'none'), 'the next sitting has another pass'); w.come('a', 1); assert.notEqual(w.phones.a.room.pass, pass); assert.ok(last(guest('g', pass), 'none')); assert.equal(w.join('q', 'token-qqqq', { create: true, family: 'zzzzzzzzzz99', member: 1 }).room, null, 'another family is no family here');
 });
 test('tables with a code have no pass, and need none', () => { const w = new World(62); w.join('a', 'token-aaaa', { create: 'new' }); assert.ok(!('pass' in w.phones.a.room)); });
+test('J Games Library sees an empty table as soon as the hour is up, and looking changes nothing', () => {
+  const w = new Ours(63), EMPTY = { phase: 'lobby', people: [], seated: [] }; assert.deepEqual(w.room.peek(w.now), EMPTY); for (const [c, m] of [['a', 1], ['b', 2], ['c', 3], ['d', 4]]) w.come(c, m); w.say('a', { k: 'start' }); quitters(w, 'abcd');
+  w.pass(RELEASE - 1); assert.deepEqual(w.room.peek(w.now), { phase: 'play', people: [], seated: [1, 2, 3, 4] }, 'until then their seats are kept'); const before = JSON.stringify(w.room.data()); w.now += 1; assert.deepEqual(w.room.peek(w.now), EMPTY, 'before anything has cleared it'); assert.equal(JSON.stringify(w.room.data()), before);
+  w.room.tick(w.now); assert.deepEqual(w.room.peek(w.now), EMPTY); assert.equal(w.come('b', 2).room.phase, 'lobby'); assert.deepEqual(w.room.peek(w.now), { phase: 'lobby', people: [{ m: 2, name: 'B' }], seated: [2] });
+});

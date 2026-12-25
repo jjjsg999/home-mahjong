@@ -38,8 +38,8 @@ export class Room {
   get playing() { return this.d.phase === 'play'; }
   // the table stops only while a hand is on; between hands everyone waits for "ready" anyway
   get paused() { return this.playing && this.d.table.phase !== 'over' && this.d.seats.some(p => p.lost); }
-  // For J Games Library: who is at the table right now.
-  peek() { return { phase: this.d.phase, people: this.d.seats.filter(p => p && !p.bot && p.here).map(p => ({ m: p.m ?? null, name: p.name })), seated: this.d.seats.filter(p => p && !p.bot && p.m).map(p => p.m) }; }
+  // For J Games Library: who is at the table right now. It only looks. A table whose hour is up is already empty, even if it has not been cleared yet.
+  peek(now) { const over = this.releaseAt; return over !== null && now >= over ? { phase: 'lobby', people: [], seated: [] } : { phase: this.d.phase, people: this.d.seats.filter(p => p && !p.bot && p.here).map(p => ({ m: p.m ?? null, name: p.name })), seated: this.d.seats.filter(p => p && !p.bot && p.m).map(p => p.m) }; }
   seatOf(cid) { const c = this.conns.get(cid); return c ? c.seat : null; }
   cidOf(i) { for (const [cid, c] of this.conns) if (c.seat === i) return cid; return null; }
   // the host, or the first person present if the host has dropped
