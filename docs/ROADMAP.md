@@ -10,6 +10,7 @@
 3. **Coaching**, from the move-by-move record. Judge each decision only by what that player could see at the time, and leave out the ones a computer made.
 4. **TV screen.**
 5. **More voices** for the calls.
+6. **Other payment tables.** Families count differently. The table in the game (3 faan 16/8 up to 13 faan 512/256, in `PAY`) is the one the owner chose as the most common in casual Hong Kong games. Later, let the host pick another at the start of a match. Each match already keeps its own rules, so the payment table has to go in there too, or old hands would replay with the wrong amounts.
 
 ## Before the game is shared beyond the family
 
