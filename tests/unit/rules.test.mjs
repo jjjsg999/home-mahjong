@@ -124,7 +124,7 @@ function check(s) {
     if (s.turn !== p) assert.equal(v.drawn, null);
   }
 }
-for (const [name, set] of [['cap 10 with flowers', {}], ['cap 13 without flowers', { flowers: false, cap: 13 }], ['cap 3 with flowers', { cap: 3 }]]) test('simulated matches: ' + name, () => {
+for (const [name, set] of [['cap 10 with flowers', { flowers: true }], ['cap 13 without flowers', { cap: 13 }], ['cap 3 with flowers', { cap: 3, flowers: true }]]) test('simulated matches: ' + name, () => {
   const t = { hands: 0, draws: 0, self: 0, rob: 0, bao: 0, kinds: {} };
   for (let seed = 1; seed <= 250; seed++) {
     const s = newMatch(set, seed * 7919, seed % 4); let guard = 0;

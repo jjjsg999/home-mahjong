@@ -27,10 +27,11 @@ test('joining: a new table, a wrong code, a full table, a taken code', () => {
   assert.ok(last(w.join('f', 'token-ffff', { v: 0 }), 'old'));
   assert.ok(!JSON.stringify(w.phones.b.log).includes('token-'), 'tokens stay on the server');
 });
+test('a new table starts with the agreed settings: no flowers, cap 10, 包牌 on, one round, no clock', () => { const w = new World(); w.join('a', 'token-aaaa', { create: 'new' }); assert.deepEqual(w.phones.a.room.set, { cap: 10, flowers: false, bao: true, rounds: 1, clock: 0 }); });
 test('the lobby: swapping seats, host only settings, removing someone, stand-ins give way to people', () => {
   const w = new World(); w.join('a', 'token-aaaa', { create: 'new' }); w.join('b', 'token-bbbb');
   w.say('b', { k: 'sit', seat: 3 }); assert.equal(w.phones.b.room.me, 3); w.say('b', { k: 'sit', seat: 0 }); assert.equal(w.phones.b.room.me, 0); assert.equal(w.phones.a.room.me, 3); assert.equal(w.phones.a.room.host, 3);
-  w.say('b', { k: 'set', set: { cap: 13 } }); assert.equal(w.room.d.set.cap, 10); w.say('a', { k: 'set', set: { cap: 13, flowers: false, rounds: 4, clock: 20, bao: false } }); assert.deepEqual(w.room.d.set, { cap: 13, flowers: false, bao: false, rounds: 4, clock: 20 });
+  w.say('b', { k: 'set', set: { cap: 13 } }); assert.equal(w.room.d.set.cap, 10); w.say('a', { k: 'set', set: { cap: 13, flowers: true, rounds: 4, clock: 20, bao: false } }); assert.deepEqual(w.room.d.set, { cap: 13, flowers: true, bao: false, rounds: 4, clock: 20 });
   w.say('a', { k: 'set', set: { cap: 99, rounds: 'x', clock: -1 } }); assert.equal(w.room.d.set.cap, 13);
   w.say('a', { k: 'start' }); assert.equal(w.room.d.phase, 'lobby', 'needs four');
   w.say('a', { k: 'fill', on: true }); assert.equal(w.phones.a.room.seats.filter(p => p.bot).length, 2); w.join('c', 'token-cccc'); assert.equal(w.phones.a.room.seats.filter(p => p.bot).length, 1);
@@ -39,7 +40,7 @@ test('the lobby: swapping seats, host only settings, removing someone, stand-ins
 });
 test('names are cleaned and shortened', () => { const w = new World(); w.join('a', 'token-aaaa', { create: 'new', name: '  \u202e何家\u0000樂樂樂樂樂樂樂樂樂樂樂樂  ' }); assert.equal(w.room.d.seats[0].name, '何家樂樂樂樂樂樂樂樂樂樂'); });
 test('four phones play whole matches; every phone agrees and sees only its own tiles', () => {
-  for (const [seed, set] of [[11, {}], [12, { cap: 13 }], [13, { cap: 3, flowers: false }]]) {
+  for (const [seed, set] of [[11, {}], [12, { cap: 13, flowers: true }], [13, { cap: 3 }]]) {
     const w = new World(seed); w.four(set); let hands = 0;
     while (w.room.d.phase === 'play') {
       w.hand(); hands++; const t = w.room.d.table; assert.equal(t.scores.reduce((a, b) => a + b, 0), 8000);

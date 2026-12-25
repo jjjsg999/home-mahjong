@@ -1,6 +1,6 @@
 # Rules as built (agreed 25 December 2026)
 
-- 13 tiles, Hong Kong rules, 144 tiles with flowers or 136 without (the host chooses; with flowers by default). No dead wall: a hand is drawn only when every tile is gone.
+- 13 tiles, Hong Kong rules, 144 tiles with flowers or 136 without (the host chooses; without flowers by default since 25 December 2026). No dead wall: a hand is drawn only when every tile is gone.
 - **Minimum:** always 3 faan. **Cap (封頂):** 3, 10 (default) or 13 faan. Limit hands (爆棚牌) always pay the cap. Other hands add up, and the screen shows the full count even above the cap.
 - **Payment.** 出: the thrower alone pays. 自: each of the three others pays.
 

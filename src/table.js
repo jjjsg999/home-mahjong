@@ -2,7 +2,7 @@
 // save it after every move. Only view(s, seat) may ever leave the server: it hides the wall and everyone else's tiles.
 import { kindOf, isFlower, score, payment, countOf, MIN } from '../public/js/rules.js';
 
-export const DEFAULTS = { cap: 10, flowers: true, rounds: 1, bao: true, start: 2000 };
+export const DEFAULTS = { cap: 10, flowers: false, rounds: 1, bao: true, start: 2000 };
 const next = i => (i + 1) % 4;
 const rnd = s => { let t = s.rng = s.rng + 0x6D2B79F5 | 0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 export const seatWind = (s, i) => (i - s.dealer + 4) % 4;

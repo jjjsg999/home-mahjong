@@ -12,7 +12,7 @@ export const RATE = 8, BURST = 25;       // messages a second allowed from one p
 export const NUDGE_EVERY = 2500;
 export const LINES_MAX = 12;             // open connections to one room
 const CLOCKS = [0, 20], ROUNDS = [1, 4], NAME_MAX = 12;
-const SETTINGS = { cap: 10, flowers: true, bao: true, rounds: 1, clock: 0 };
+const SETTINGS = { cap: 10, flowers: false, bao: true, rounds: 1, clock: 0 };
 const clean = t => [...String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim()].slice(0, NAME_MAX).join('');
 
 export class Room {
