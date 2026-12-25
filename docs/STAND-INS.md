@@ -21,9 +21,8 @@ Both see only what a phone in that seat would be sent.
 
 | Simulated | Hands | Drawn | One seat of 強 | One seat of 易 |
 |---|---|---|---|---|
-| One 強, three 易 | 4,269 | 23% | wins 32.5%, +9.3 points a hand | wins 14.8%, -3.1 |
-| Three 強, one 易 | 2,138 | 20% | wins 22.7%, +2.1 | wins 11.6%, -6.4 |
-| Four 易 | 6,172 | 30% | | wins 17.4% |
+| One 強, three 易 | 2,732 | 19% | wins 34.5%, +9.0 points a hand | wins 15.5%, -3.0 |
+| Four 易 | 2,828 | 24% | | wins 18.9% |
 
 ## In the record
 Every hand has `who` (the number of the person in each seat, -1 for a computer) and `cpu` (how many of the seat's decisions a computer made). In the move-by-move record a computer's decision ends in 2. Each match has a line for everyone who took part in the table `result`.

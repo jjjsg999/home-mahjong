@@ -19,6 +19,7 @@ Hong Kong mahjong for four people on four phones. The rules are agreed in `docs/
 - Own artwork only: nothing copied from other mahjong apps.
 - The repository is public: no keys, tokens or private data. **Real family names and the family link never go in here**, not in code, tests, notes or commit messages. They live only in Cloudflare.
 - Two tiers of record. Basic results are always kept. The move-by-move detail is collected only while someone at the table has turned on 教練紀錄 in their own settings; without that, no wall and no moves are stored. Thinking time is kept only for people who turned it on.
+- 包牌 is only about a self-draw (corrected by the family after their first playtest). Off a throw, the thrower pays, always.
 - If a rule change means old hands would no longer replay, raise `RECORD` in `src/record.js` and keep the old way of reading them.
 - Layout must pass `python3 tests/browser/devices.py`: phones, foldables, Galaxy Tab, iPad and laptop.
 - `main` is the live game: Cloudflare publishes every push. Run the tests first. Never change the Worker's name or the migrations in `wrangler.jsonc`.

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { Room, GRACE, VERSION } from '../../src/room.js';
 import { Family } from '../../src/family.js';
-import { replay } from '../../src/record.js';
-import { options, view } from '../../src/table.js';
+import { replay, beginHand, note, endHand, RECORD } from '../../src/record.js';
+import { newMatch, act, advance, nextHand, options, view } from '../../src/table.js';
+import { PAY } from '../../public/js/rules.js';
 import { standIn } from '../../src/standin.js';
 
 // Cloudflare's sql.exec, made from Node's SQLite
@@ -80,4 +81,8 @@ test('who took part, their points and places are kept with the match, for people
 test('matches from before computers could fill in still show how everyone did', () => {
   const f = new Family(store()); f.create(NAMES); f.sql.exec('DROP TABLE result'); f.sql.exec('INSERT INTO match (id, at, ended, finished, people, seats, rules, scores) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'old1', 1, 2, 1, 4, JSON.stringify(NAMES.map((name, i) => ({ m: i + 1, name, bot: 0 }))), JSON.stringify({ start: 2000 }), JSON.stringify([2100, 1900, 2100, 1900]));
   const [m] = f.matches(); assert.equal(m.counts, true); assert.deepEqual(m.results.map(p => [p.m, p.pts, p.place]), [[1, 100, 1], [2, -100, 3], [3, 100, 1], [4, -100, 3]]);
+});
+test('hands from before the 包牌 correction replay with the payments they had then; new ones follow the rule of today', () => {
+  let found = null; for (let seed = 1; seed < 400 && !found; seed++) { const t = newMatch({ cap: 10, flowers: false, bao: true, rounds: 1, clock: 0, baoThrow: true }, seed * 7919, seed % 4); let rec = beginHand(t, 0, [0]); for (let g = 0; g < 20000 && t.phase !== 'end' && !found; g++) { if (t.phase === 'beat') { advance(t); continue; } if (t.phase === 'over') { endHand(rec, t, 0); if (t.result.liable != null && !t.result.self) { found = { rec: JSON.parse(JSON.stringify(rec)), set: { ...t.set } }; break; } nextHand(t); if (t.phase !== 'end') rec = beginHand(t, 0, [0]); continue; } for (let i = 0; i < 4; i++) if (options(t, i)) { const a = standIn(view(t, i)); act(t, i, a); note(rec, i, a, null, 0); break; } } }
+  assert.ok(found, 'a hand won on a throw with 包牌'); const { rec, set } = found; delete set.baoThrow; assert.deepEqual(replay({ ...rec, v: 1 }, set).result.pay, rec.result.pay, 'as it was played'); const now = replay({ ...rec, v: 2 }, set).result; assert.equal(now.liable, null); assert.equal(now.pay[now.from], -PAY[now.faan][0]); assert.equal(now.pay.filter(n => n).length, 2); assert.equal(RECORD, 2);
 });

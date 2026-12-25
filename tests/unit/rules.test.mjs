@@ -86,10 +86,18 @@ test('包牌: feeding the third dragon set pays for a self-draw', () => {
   feed(s, 0, { t: 'pong' }); act(s, 1, { t: 'throw', id: s.hands[1].find(id => kindOf(id) === 27) }); selfDraw(s);
   assert.equal(s.result.raw, 9); assert.equal(s.result.liable, 0); assert.deepEqual(s.result.pay, [-192, 192, 0, 0]); assert.equal(s.result.why, 'dragons3');
 });
-test('包牌: the feeder pays even when someone else throws the winning tile', () => {
+test('包牌 is only about a self-draw: whoever throws the winning tile pays, and the feeder pays nothing', () => {
   const s = setUp({ sets: [['pong', '555z'], ['pong', '666z']], hand: '77z 23m 99s 1z', throws: ['7z', '4m'] });
   feed(s, 0, { t: 'pong' }); act(s, 1, { t: 'throw', id: s.hands[1].find(id => kindOf(id) === 27) }); feed(s, 2, { t: 'win' });
-  assert.equal(s.result.from, 2); assert.deepEqual(s.result.pay, [-96, 96, 0, 0]);
+  assert.equal(s.result.from, 2); assert.equal(s.result.liable, null); assert.equal(s.result.why, null); assert.deepEqual(s.result.pay, [0, 96, -96, 0]);
+});
+test('the hand from the family playtest of 26 December 2026: 7 faan with four sets laid down, won on a throw. The thrower pays 64, not whoever fed the fourth set', () => {
+  const s = setUp({ sets: [['pong', '555s'], ['pong', '333s'], ['pong', '222s']], hand: '11z 9s 4z', throws: ['1z', '9s'] }); s.round = 0; s.dealer = 0;
+  feed(s, 3, { t: 'pong' }); act(s, 1, { t: 'throw', id: s.hands[1].find(id => kindOf(id) === 30) }); feed(s, 2, { t: 'win' }); assert.equal(s.result.raw, 7); assert.equal(s.result.liable, null); assert.deepEqual(s.result.pay, [0, 64, -64, 0]);
+  const d = setUp({ sets: [['pong', '555s'], ['pong', '333s'], ['pong', '222s']], hand: '11z 9s 4z', throws: ['1z', '9s'] }); feed(d, 3, { t: 'pong' }); act(d, 1, { t: 'throw', id: d.hands[1].find(id => kindOf(id) === 30) }); selfDraw(d); assert.equal(d.result.liable, 3); assert.equal(d.result.raw, 8); assert.deepEqual(d.result.pay, [0, 144, 0, -144], 'the same hand by self-draw: the feeder pays for all three');
+});
+test('the feeder throws the winning tile too: an ordinary win off a throw', () => {
+  const s = setUp({ sets: [['pong', '222m'], ['pong', '555p'], ['pong', '888s']], hand: '33p 9m 1z', throws: ['3p', '9m'] }); feed(s, 3, { t: 'pong' }); act(s, 1, { t: 'throw', id: s.hands[1].find(id => kindOf(id) === 27) }); feed(s, 3, { t: 'win' }); assert.equal(s.result.liable, null); assert.deepEqual(s.result.pay, [0, 16, 0, -16]);
 });
 test('十二張落地: feeding the fourth set pays, whatever hand wins', () => {
   const s = setUp({ sets: [['pong', '222m'], ['pong', '555p'], ['pong', '888s']], hand: '33p 9m 1z', throws: ['3p', '9m'] });
@@ -98,8 +106,8 @@ test('十二張落地: feeding the fourth set pays, whatever hand wins', () => {
 });
 test('十二張落地 by a chow, and with a concealed kong among the four', () => {
   const s = setUp({ sets: [['chow', '123m'], ['chow', '456m'], ['ckong', '9999m']], hand: '78m 5m 1z', throws: ['6m', '5m'] });
-  feed(s, 0, { t: 'chow', pair: [6, 7] }); act(s, 1, { t: 'throw', id: s.hands[1].find(id => kindOf(id) === 27) }); feed(s, 2, { t: 'win' });
-  assert.equal(s.result.why, 'twelve'); assert.equal(s.result.liable, 0); assert.equal(s.result.raw, 7); assert.deepEqual(s.result.pay, [-64, 64, 0, 0]);
+  feed(s, 0, { t: 'chow', pair: [6, 7] }); act(s, 1, { t: 'throw', id: s.hands[1].find(id => kindOf(id) === 27) }); selfDraw(s);
+  assert.equal(s.result.why, 'twelve'); assert.equal(s.result.liable, 0); assert.equal(s.result.raw, 8); assert.deepEqual(s.result.pay, [-144, 144, 0, 0]);
 });
 test('two feeders: only the last one pays', () => {
   const s = setUp({ sets: [['pong', '555z'], ['pong', '666z'], ['pong', '777z']], hand: '33p 9m 1z', throws: ['3p', '9m'], liable: [{ seat: 0, why: 'dragons3' }] });

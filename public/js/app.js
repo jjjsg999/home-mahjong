@@ -59,6 +59,21 @@ function person(v, p) {
   return `<div class="who ${on ? 'on' : ''}" style="--c:${COL[p]}"><b class="wind">${WIND[v.seats[p].wind]}</b><span class="nm">${esc(who(p))}</span><span class="pt">${pts(v.scores[p])}</span>${p === v.dealer ? '<span class="tag deal">莊</span>' : ''}${owes ? '<span class="tag bao">包</span>' : ''}${R.phase === 'play' && R.seats[p].rest ? `<span class="tag cpu">${R.seats[p].rest === 'host' ? t().coverTag : t().restTag}</span>` : ''}${on && p !== R.me && slow && !R.seats[p].bot && !R.seats[p].rest ? `<button class="nudge" data-a="nudge">${t().nudge}</button>` : ''}</div>`;
 }
 const screen = () => !R ? 'home' : R.phase === 'lobby' ? 'lobby' : 'table';
+// ---------- the tile that was just thrown ----------
+// It first lies in front of whoever threw it, in their colour and with their name, and only then goes to the line round the edge, where a
+// tile's place says nothing about who threw it. It stays while someone is deciding, and otherwise for HOLD or until the next one is thrown.
+const HOLD = 1400; let cast = null, castTimer = 0;
+function lay(v) {
+  const n = v.thrown.at(-1); if (v.fresh !== null && n?.id === v.fresh) { if (cast?.id !== n.id || cast.by !== n.by || cast.hand !== v.hand) cast = { id: n.id, by: n.by, hand: v.hand, at: Date.now() }; return; }
+  if (!cast) return; const left = cast.at + HOLD - Date.now();
+  if (v.phase === 'over' ? v.result.from !== cast.by || v.result.self : n?.id !== cast.id || cast.hand !== v.hand || left <= 0) cast = null; // when someone wins on it, it stays until the result is shown
+  else if (v.phase !== 'over') { clearTimeout(castTimer); castTimer = setTimeout(() => { if (R?.v) draw(); }, left + 10); }
+}
+// Where something is on the table, whichever way round the phone is held.
+const spot = e => { let x = e.offsetWidth / 2, y = e.offsetHeight / 2; for (let n = e; n && n.id !== 'stage'; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; } return { x, y, w: e.offsetWidth }; };
+// From in front of the player to its place in the line.
+function glide(id, a) { const e = document.querySelector(`#ring [data-id="${id}"]`); if (!a || !e?.animate || matchMedia('(prefers-reduced-motion:reduce)').matches) return; const b = spot(e); e.style.zIndex = 5; e.animate([{ transform: `translate(${a.x - b.x}px,${a.y - b.y}px) scale(${a.w / b.w})` }, { transform: 'none' }], { duration: 280, easing: 'cubic-bezier(.3,.1,.2,1)' }).onfinish = () => { e.style.zIndex = ''; }; }
+const short = n => [...n].length > 8 ? [...n].slice(0, 7).join('') + '…' : n;
 function draw() {
   document.documentElement.lang = lang === 'zh' ? 'zh-HK' : 'en'; document.title = lang === 'zh' ? '何家雀王大賽' : 'Family Mahjong Championship';
   const sc = screen(); if (document.body.dataset.screen !== sc) { document.body.dataset.screen = sc; scrollTo(0, 0); }
@@ -71,7 +86,10 @@ function draw() {
     html(id, person(v, p) + flowers(v, p) + `<div class="melds" style="--mw:${mw.toFixed(1)}px">${ms.map(m => meld(m, p)).join('')}</div>`);
   }
   html('mine', person(v, me) + flowers(v, me));
-  html('ring', v.thrown.map((d, i) => { const [x, y] = SPOTS[i] || SPOTS.at(-1), fresh = d.id === v.fresh && !o; return tile(d.id, fresh ? `fresh f${rel(d.by)}` : '', `style="--x:${x};--y:${y};--e:${COL[d.by]};--ox:${x < 9 ? 20 : 80}%;--oy:${y < 3 ? 0 : 100}%"`); }).join(''));
+  const was = cast, from = was && document.querySelector('#cast .t') && spot(document.querySelector('#cast .t')); lay(v);
+  html('ring', v.thrown.filter(d => d.id !== cast?.id).map((d, i, l) => { const [x, y] = SPOTS[i] || SPOTS.at(-1); return tile(d.id, i === l.length - 1 && !cast ? 'last' : '', `data-id="${d.id}" style="--x:${x};--y:${y};--e:${COL[d.by]}"`); }).join(''));
+  html('cast', cast ? `<div class="cast f${rel(cast.by)}"><div style="--c:${COL[cast.by]}">${cast.by === me ? '' : `<b>${esc(who(cast.by))}</b>`}${tile(cast.id, '', edge(cast.by))}</div></div>` : '');
+  if (was && was.id !== cast?.id) glide(was.id, from);
   html('mid', `<div class="rose">${[2, 1, 3, 0].map(d => `<b class="w${d} ${v.phase === 'turn' && v.turn === at(d) ? 'on' : ''}" style="--c:${COL[at(d)]}">${WIND[v.seats[at(d)].wind]}</b>`).join('')}</div><div class="count"><b>${v.left}</b> ${t().tiles}</div><div class="rnd">${t().roundOf(t().winds[v.round], (v.dealer - v.first + 4) % 4 + 1)}</div>`);
   const mine = v.seats[me].hand || [], fresh = v.phase === 'turn' ? v.drawn : null, hand = mine.filter(id => id !== fresh), want = v.claimed && o ? (o.pong || o.kong ? [kindOf(v.claimed.id)] : (o.chow || []).flat()) : [];
   const one = (id, extra = '') => `<button class="slot ${extra} ${pick === id ? 'picked' : ''} ${want.includes(kindOf(id)) ? 'want' : ''}" data-tile="${id}" aria-label="${esc(t().tile(kindOf(id)))}">${tile(id, 'stand', edge(me))}</button>`;
@@ -89,10 +107,11 @@ function acts(v, o) {
     if (o.pong) h += btn('pong', '碰', t().pong);
     if (o.chow?.length) h += btn('chow', '上', t().chow);
     if (!o.throw) h += btn('pass', '過', t().pass);
-    strong = o.short != null; hint = esc(strong ? t().short(o.short) : o.throw ? t().yourTurn : t().decide(t().tile(kindOf(v.claimed.id))));
+    strong = o.short != null; hint = esc(strong ? t().short(o.short) : o.throw ? t().yourTurn : t()[v.claimed.kind === 'kong' ? 'robs' : 'threw'](short(who(v.claimed.from)), t().tile(kindOf(v.claimed.id))));
   } else if (v.waiting) hint = `${t().someone}${slow ? ` <button class="nudge" data-a="nudge">${t().nudge}</button>` : ''}`;
-  if (o && !o.throw) h = `<span class="take">${tile(v.claimed.id, '', edge(v.claimed.from))}</span>` + h;
-  html('acts', h); html('hint', hint); $('hint').classList.toggle('strong', strong);
+  if (o && !o.throw) h = `<span class="take" style="--c:${COL[v.claimed.from]}"><b>${esc(who(v.claimed.from))}</b>${tile(v.claimed.id, '', edge(v.claimed.from))}</span>` + h;
+  html('acts', h); html('hint', hint && `<span>${hint}</span>`); $('hint').classList.toggle('strong', strong);
+  const s = $('hint').firstElementChild, a = $('acts'); if (s) s.style.visibility = h && s.offsetLeft + s.offsetWidth > a.offsetLeft - 4 ? 'hidden' : ''; // never half behind the buttons, which carry the name as well
 }
 let clockAt = 0, clockOf = 0;
 function clock(v) { const on = R.clock && !R.paused && (v.phase === 'turn' || v.phase === 'claim'); $('clock').hidden = !on; $('clock').classList.toggle('me', !!v.ask); }
@@ -188,7 +207,7 @@ function connect(code, { create = false, take = null, sit = null, move = false }
 }
 const joinOurs = () => connect(GROUP, { create: true });
 function openTable() { connect(Array.from(crypto.getRandomValues(new Uint8Array(4)), b => LETTERS[b % LETTERS.length]).join(''), { create: 'new' }); }
-function home0(why) { net?.close(); net = null; R = null; busy = false; panel = null; pick = choose = null; sent = -1; said = why || null; lobbyKey = ''; cache.clear(); draw(); }
+function home0(why) { net?.close(); net = null; R = cast = null; busy = false; panel = null; pick = choose = null; sent = -1; said = why || null; lobbyKey = ''; cache.clear(); draw(); }
 const forget = () => { store.set('last', ''); invite = ''; visit = null; history.replaceState(null, '', location.pathname + location.search); };
 function heard(m) {
   if (m.k === 'nudge') return nudged(m);

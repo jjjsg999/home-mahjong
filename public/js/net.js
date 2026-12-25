@@ -1,6 +1,6 @@
 // The line to the table: joining, staying connected, and coming back to the same seat after a drop.
 import { GROUP, roomOf } from './group.js';
-export const VERSION = 4;
+export const VERSION = 5;
 const HOUR = 60 * 60_000; // the server lets a table go when everyone has been away this long (RELEASE in src/room.js)
 const box = (s, k, v) => { try { if (v === undefined) return s().getItem(k); s().setItem(k, v); } catch { return null; } }, ses = () => sessionStorage, loc = () => localStorage;
 const make = () => { const a = crypto.getRandomValues(new Uint8Array(18)); return btoa(String.fromCharCode(...a)).replace(/[+/]/g, '-'); };

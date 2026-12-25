@@ -8,7 +8,7 @@ import { KEY } from './family.js';
 import { CAPS } from '../public/js/rules.js';
 import { GROUP } from '../public/js/group.js';
 
-export const VERSION = 4;
+export const VERSION = 5;
 export const BEAT = 620;                 // how long a thrown tile lies there before the next player draws
 export const GRACE = 4000;               // a phone may vanish this long (a reload, a lift) before the table stops for it
 export const RATE = 8, BURST = 25;       // messages a second allowed from one phone

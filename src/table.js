@@ -121,7 +121,8 @@ function resolve(s) {
   s.turn = p; s.phase = 'turn'; s.drawn = null; s.justClaimed = true; s.claim = null; s.q++;
 }
 // 包牌. Feeding any of these makes the feeder liable: the third dragon set, the fourth wind set, the fourth kong, or a fourth set laid
-// down (十二張落地), which counts whatever hand wins. If two people are liable, only the last one to feed pays.
+// down (十二張落地), which counts whatever hand wins. They pay for everyone if the winner then draws the winning tile (自摸), and nothing extra
+// if someone throws it. If two people are liable, only the last one to feed pays.
 function owe(s, p, from, k, type) {
   if (!s.set.bao) return;
   const kinds = s.melds[p].filter(m => m.type !== 'chow').map(m => kindOf(m.tiles[0])), n = r => kinds.filter(r).length, add = why => s.liable[p].push({ seat: from, why });
@@ -136,7 +137,8 @@ export function advance(s) { if (s.phase === 'beat') draw(s, next(s.claim.from))
 function finish(s, r) {
   if (!r) { s.phase = 'over'; s.q++; s.claim = null; s.result = { draw: true, pay: [0, 0, 0, 0] }; say(s, 'empty', s.dealer); return; }
   const w = worth(s, r.winner, r.id, { self: r.self, rob: r.rob });
-  const owed = s.liable[r.winner].filter(o => o.why === 'twelve' || w.lines.some(l => l[0] === o.why)), last = owed.at(-1), liable = last ? last.seat : null;
+  // 包牌 is only about a self-draw. If someone threw the winning tile, that person pays as always (set.baoThrow: hands from before 26 December 2026, replayed as they were played)
+  const owed = !r.self && !s.set.baoThrow ? [] : s.liable[r.winner].filter(o => o.why === 'twelve' || w.lines.some(l => l[0] === o.why)), last = owed.at(-1), liable = last ? last.seat : null;
   const pay = payment({ faan: w.faan, winner: r.winner, self: r.self, from: r.from, liable });
   s.result = { ...r, ...w, pay, liable, why: last ? owed.find(o => o.seat === last.seat).why : null }; s.scores = s.scores.map((n, i) => n + pay[i]);
   if (r.self) s.hands[r.winner] = s.hands[r.winner].filter(id => id !== r.id);

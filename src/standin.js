@@ -47,7 +47,7 @@ function easy(v, set) {
 // Every finished hand that could still be reached is counted, each by how likely its missing tiles are to come. That is done suit by suit:
 // a table holds the weight of all ways to take `a` sets and `b` pairs from a suit, at (a * 2 + b) * 4 + flag (1: has a run, 2: has a triplet).
 // Plain arrays throughout, because this runs for every tile that could be thrown.
-export const T = { draw: .5, out: .22, k: 1.5, self: .45, keep: .85, risk: 1, bao: 1, claim: .9, easy: 9 }; // tuned by playing thousands of hands
+export const T = { draw: .5, out: .22, k: 1.5, self: .45, keep: .85, risk: 1, bao: 1, claim: .9, easy: 5 }; // tuned by playing thousands of hands
 const CUT = 1e-7, ST = 360; let A = new Float64Array(ST), B = new Float64Array(ST);
 function suitTable(c, u, at, n, w) { // walk the nine kinds. State: runs begun one and two kinds ago (0-2 each), sets and pairs so far, flag
   A.fill(0); A[0] = 1; const { tile, trio } = w;
@@ -120,7 +120,7 @@ function danger(v, set, u, k) {
     // what it would pay: the faan their sets already show, and rarely less than four
     const some = pay(Math.max(4, kinds.filter((x, i) => l[i].type !== 'chow' && (x >= 31 || x === 27 + q.wind || x === 27 + v.round)).length + (flush >= 0 ? 3 : 0) + (l.length > 1 && l.every(m => m.type !== 'chow') ? 2 : 0) + 1), cap);
     cost += r * some * T.risk;
-    if (set.bao !== false) { const w = feeds(v, p, k, u); if (w.fourth) cost += T.bao * (!honour && flush >= 0 && flush < 3 && suitOf(k) !== flush ? .005 : theirs.includes(k) ? .02 : .08) * .4 * some; if (w.dragons || w.winds) cost += T.bao * .06 * pay(8, cap); }
+    if (set.bao !== false) { const w = feeds(v, p, k, u); if (w.fourth) cost += T.bao * (!honour && flush >= 0 && flush < 3 && suitOf(k) !== flush ? .005 : theirs.includes(k) ? .02 : .08) * .2 * some; if (w.dragons || w.winds) cost += T.bao * .035 * pay(8, cap); } // 包牌 costs only if they then draw the winning tile themselves
   }
   return cost;
 }

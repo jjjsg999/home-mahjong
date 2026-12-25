@@ -10,6 +10,7 @@ CHECK = """() => { const bad = [], q = s => [...document.querySelectorAll('#stag
   const hits = (a, b, slack = 2) => { const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top); return x > slack && y > slack; };
   const vis = q('.who, .t, .act, #gear, .rnd, .count, button').filter(e => !e.closest('#sheet') || !document.querySelector('#sheet').hidden); for (const e of vis) { const r = box(e); if (r.left < -1.5 || r.top < -1.5 || r.right > W + 1.5 || r.bottom > H + 1.5) bad.push('off screen: ' + name(e)); }
   if (document.querySelector('#sheet').hidden) { const g = { ring: q('#ring .t'), hand: q('#hand .t'), left: q('#left .t, #left .nm, #left .pt, #left .wind'), right: q('#right .t, #right .nm, #right .pt, #right .wind'), top: q('#top .t, #top .nm'), mine: q('#mine .t, #mine .nm, #mine .pt'), mid: q('#mid .rnd, #mid .count, #mid .rose') }, k = Object.keys(g);
+    const cast = q('.cast > div'), front = { act: q('.act, .opt'), take: q('.take'), hand: q('#hand .t'), left: q('#left .t, #left .who'), right: q('#right .t, #right .who'), top: q('#top .t, #top .nm'), mine: q('#mine > *'), gear: q('#gear') }; for (const [n, l] of Object.entries(front)) if (cast.some(a => l.some(b => hits(box(a), box(b))))) bad.push('the thrown tile meets ' + n);
     for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) { if (g[k[i]].some(a => g[k[j]].some(b => hits(box(a), box(b))))) bad.push(k[i] + ' overlaps ' + k[j]); } }
   const small = q('.act, #gear, .slot, .go').map(e => [name(e), Math.min(box(e).width, box(e).height)]).filter(([n, s]) => s < (n.startsWith('slot') ? 30 : 36)); if (small.length) bad.push('small to tap: ' + small[0].map(x => typeof x === 'number' ? Math.round(x) : x).join(' '));
   const L = __t.L; return { bad: [...new Set(bad)], hand: Math.round(L.hw), discards: Math.round(L.dw), text: +(14 * L.u).toFixed(1) }; }"""
@@ -17,6 +18,8 @@ PAGE = """() => { const bad = [], W = innerWidth; if (document.documentElement.s
 # the same table with someone on a break, someone who dropped, and the end of a match in which people came and went
 EXTRA = {'rest': "m.seats[0].rest = 'self'; m.seats[2].rest = 'host'; m.seats[2].lost = true; m.v.q += 1; return m", 'lost': "m.paused = true; m.seats[1].lost = true; m.seats[1].here = false; m.v.q += 2; return m",
   'people': "m.phase = 'end'; m.v.phase = 'end'; m.v.q += 3; m.results = [{ n: 0, name: '阿何', pts: 152, stayed: true, seat: 0, place: 1 }, { n: 1, name: '芳姨', pts: -64, stayed: true, seat: 1, place: 2 }, { n: 2, name: '樂樂樂樂樂樂樂樂樂樂樂樂', pts: 1280, stayed: false, seat: null, place: 3 }, { n: 3, name: '波叔', pts: -8, stayed: false, seat: null, place: null }]; return m"}
+for by in (1, 2, 3): # a crowded table, late in the hand, with every kind of claim on offer
+    EXTRA[f'from{by}'] = "m.v.phase = 'claim'; m.v.turn = %d; m.v.q += %d; const l = m.v.thrown, id = l.at(-1).id; l.at(-1).by = %d; m.v.fresh = id; m.v.drawn = null; const h = m.v.seats[0].hand; if (h.length %% 3 === 2) h.pop(); m.v.claimed = { id, from: %d, kind: 'throw' }; m.v.ask = { win: true, pong: true, kong: true, chow: [[Math.floor(h[0] / 4), Math.floor(h[1] / 4)]] }; return m" % (by, 9 + by, by, by)
 fails = 0
 with sync_playwright() as p:
     ph = Phones(p, 393, 660); ph.make_family()

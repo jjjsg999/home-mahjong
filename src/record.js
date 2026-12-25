@@ -3,7 +3,8 @@
 // Coaching, only if someone at the table has turned it on: the wall as it was dealt and every decision after it, so the hand can be played
 // again move by move. It holds everyone's tiles, so it is only ever stored or shown after the hand is over.
 import { deal, act, advance } from './table.js';
-export const RECORD = 1; // raise this if the format changes, or if a change to the rules means old hands would no longer replay
+export const RECORD = 2; // raise this if the format changes, or if a change to the rules means old hands would no longer replay
+// 1: 包牌 also counted when someone threw the winning tile. 2: only on a self-draw.
 const CODE = { throw: 't', win: 'w', kong: 'k', pong: 'p', chow: 'c', pass: 'x' }, WORD = Object.fromEntries(Object.entries(CODE).map(([w, c]) => [c, w]));
 
 // coach: the seats that have coaching on. With none, no wall and no moves are collected at all.
@@ -24,6 +25,7 @@ export function endHand(rec, t, now) {
 export const tiers = rec => { const { v, first, before, wall, log, coach, ...basic } = rec; return [basic, log ? rec : null]; };
 // Plays a recorded hand again. see(table, entry) is called before each decision, and once at the end with null.
 export function replay(rec, set, see = () => {}) {
+  if ((rec.v ?? 1) < 2) set = { ...set, baoThrow: true };
   const t = { set, rng: 0, scores: [...rec.before], dealer: rec.dealer, first: rec.first, round: rec.round, hand: rec.n - 1, again: rec.again, ev: [], evN: 0, q: 0 }; deal(t, [...rec.wall]);
   for (const e of rec.log) { while (t.phase === 'beat') advance(t); see(t, e); const [seat, c, x] = e, a = { t: WORD[c] }; if (c === 't') a.id = x; if (c === 'k' && x !== null) a.k = x; if (c === 'c') a.pair = x; if (!act(t, seat, a)) throw new Error(`hand ${rec.n} does not replay at ${JSON.stringify(e)}`); }
   while (t.phase === 'beat') advance(t); see(t, null); return t;
