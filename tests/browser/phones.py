@@ -22,8 +22,8 @@ class Phones:
         a = self.new(NAMES[0]); a.click('[data-a=open]'); a.wait_for_selector('.lob'); self.code = a.evaluate('__t.R.code')
         for i in range(1, n): pg = self.new(NAMES[i], '#' + self.code); pg.click('#joinLink'); pg.wait_for_selector('.lob')
         return self.pages
-    def start(self, **set):
-        a = self.pages[0]; a.wait_for_function('__t.R.seats.every(s => s && s.here)')
+    def start(self, full=True, **set): # full: wait for four people; otherwise computers take the empty seats
+        a = self.pages[0]; a.wait_for_function('__t.R.seats.every(s => s && s.here)' if full else '__t.R.seats.every(s => !s || s.here)')
         for k, v in set.items(): a.click(f'[data-set={k}][data-val="{v}"]')
         a.wait_for_timeout(200); a.click('.big')
         for pg in self.pages: pg.wait_for_function("__t.R.phase === 'play'")

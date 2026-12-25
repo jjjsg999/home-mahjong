@@ -44,4 +44,4 @@ def main():
         ok = r.returncode == 0 and rec['matches'][0]['scores'] == ends[0][1] and all(e == ends[0] for e in ends) and ends[0][0] == 'end' and sum(ends[0][1]) == 8000 and not ph.errs; print('errors', ph.errs)
         pp[0].screenshot(path='/tmp/m-end.png'); pp[2].click('.fin .go'); [x.wait_for_selector('.lob') for x in pp]; print('back in the waiting room, same seats:', [x.evaluate('__t.R.me') for x in pp])
     stop(srv); print('PASS' if ok else 'FAIL'); sys.exit(0 if ok else 1)
-main()
+if __name__ == "__main__": main()

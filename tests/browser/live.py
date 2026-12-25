@@ -5,8 +5,8 @@ with sync_playwright() as p:
     b = ph.new('芳姨'); b.fill('#code', code.lower()); b.tap('[data-a=join]'); b.wait_for_selector('.lob'); print('joined by typing the code')
     b.tap('[data-sit="2"]'); b.wait_for_function('__t.R.me === 2'); b.tap('[data-sit="1"]'); b.wait_for_function('__t.R.me === 1'); print('seats swap')
     x = ph.new('陌生人'); x.fill('#code', 'QQQQ'); x.tap('[data-a=join]'); x.wait_for_function("document.querySelector('#said').textContent.includes('QQQQ')"); print('wrong code:', x.inner_text('#said'))
-    a.tap('[data-a=fill]'); a.wait_for_function('__t.R.seats.every(Boolean)'); a.tap('.big'); [z.wait_for_function("__t.R.phase === 'play'") for z in (a, b)]; a.wait_for_timeout(700); a.screenshot(path='/tmp/v1.png'); a.wait_for_timeout(2200)
-    x.fill('#code', code); x.tap('[data-a=join]'); x.wait_for_function("document.querySelector('#said').textContent.length > 0 && !document.querySelector('#home').classList.contains('busy')"); print('full table:', x.inner_text('#said'))
+    a.tap('.big'); [z.wait_for_function("__t.R.phase === 'play'") for z in (a, b)]; a.wait_for_timeout(700); a.screenshot(path='/tmp/v1.png'); a.wait_for_timeout(2200)
+    x.fill('#code', code); x.tap('[data-a=join]'); x.wait_for_function("document.querySelector('#said').textContent.length > 0 && !document.querySelector('#home').classList.contains('busy')"); print('a third person may take a computer\'s seat:', x.inner_text('.free').replace('\n', ' ')); x.tap('[data-a=cancel]')
     def play(z): # tap as a finger would
         z.evaluate("() => { const v = __t.R.v; if (!v.ask) return; if (!v.ask.throw) document.querySelector('.act.pass').click(); }"); 
         if z.evaluate('!!(__t.R.v.ask && __t.R.v.ask.throw)'): id = z.evaluate('__t.R.v.drawn ?? __t.R.v.seats[__t.R.me].hand.at(-1)'); z.tap(f'[data-tile="{id}"]'); z.wait_for_timeout(120); z.tap(f'[data-tile="{id}"]')

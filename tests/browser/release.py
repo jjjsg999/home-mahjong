@@ -28,11 +28,8 @@ try:
             if watch: pg.on('websocket', lambda w: (sent.append(w.url), w.on('framesent', lambda f: sent.append(str(f))), w.on('framereceived', lambda f: sent.append(str(f))))); pg.on('request', lambda r: sent.append(r.url + str(r.headers)))
             pg.goto(f'{URL}/?test=1{hash}'); return pg
         fam = lambda n: go(f'#g.{key}.{n}')
-        # ---- alone at the group's table: practice goes elsewhere ----
-        a = fam(1); a.wait_for_selector('.lob'); ok('alone at the family table, the button offers practice at another table', a.locator('[data-a=practise]').count() == 1 and a.locator('[data-a=fill]').count() == 0); a.wait_for_timeout(300); a.screenshot(path='/tmp/r1-alone.png', full_page=True)
-        a.tap('[data-a=practise]'); a.wait_for_function("__t.R && __t.R.code.length === 4 && __t.R.seats.every(Boolean)"); ok('one tap: a table of its own, already filled', seats(a).count('bot') == 3); a.tap('.big'); a.wait_for_function("__t.R.phase === 'play'")
-        b = fam(2); b.wait_for_selector('.lob'); ok('and the family table is free for the next person', seats(b) == ['芳姨', None, None, None])
-        a.context.close()
+        # ---- a second person at the group's table ----
+        b = fam(2); b.wait_for_selector('.lob'); ok('the family table opens for whoever comes first', seats(b) == ['芳姨', None, None, None])
         # ---- a friend scans the QR code ----
         url = scan(b); ok('the QR code can be read, and does not hold the family key: ' + url.replace(URL, ''), '#j.' in url and key not in url); b.screenshot(path='/tmp/r2-table.png')
         b.context.grant_permissions(['clipboard-read', 'clipboard-write']); b.evaluate("Object.defineProperty(navigator, 'share', { value: undefined })"); b.tap('[data-a=share]'); b.wait_for_timeout(300); ok('nor does the shared link', b.evaluate('navigator.clipboard.readText()').split('#')[1] == url.split('#')[1])
@@ -42,12 +39,12 @@ try:
         # ---- someone of the family scans the same code ----
         c = go(f'#f.{key}'); c.wait_for_selector('[data-member]'); c.tap('[data-member="3"]'); c.goto('about:blank'); c.goto(f'{URL}/?test=1{hash}'); c.wait_for_function("document.querySelector('#joinLink').textContent === '入我們的枱'"); c.tap('#joinLink'); c.wait_for_selector('.lob'); ok('a family phone that scans it is still known as family', seats(c)[2] == '阿傑' and '#g.' in c.url)
         d = go(hash.replace(hash[-3:], 'zzz')); d.fill('#name', '路人'); d.tap('#joinLink'); d.wait_for_function("document.querySelector('#said').textContent.includes('QR Code')"); ok('a wrong or old code is told so: ' + said(d), d.evaluate('!__t.R'))
-        ok('two or more people can still fill the empty seats', b.locator('[data-a=fill]').count() == 1); b.tap('[data-a=fill]'); b.wait_for_function('__t.R.seats.every(Boolean)'); b.tap('.big'); [z.wait_for_function("__t.R.phase === 'play'") for z in (b, g, c)]
+        b.tap('.big'); [z.wait_for_function("__t.R.phase === 'play'") for z in (b, g, c)]
         # ---- everyone offline ----
         g.evaluate(OFF); c.evaluate(OFF); time.sleep(KEEP + 4); ok('while one person is still here, the table waits longer than the hour', b.evaluate("__t.R.phase === 'play' && __t.R.paused")); g.evaluate(ON); g.wait_for_function('!document.querySelector("#sheet[data-kind=off]:not([hidden])")', timeout=15000); ok('a friend who comes back late still has the seat', g.evaluate("__t.R?.phase === 'play' && __t.R.me === 1"))
-        [z.evaluate(OFF) for z in (g, b)]; time.sleep(KEEP - 6); e = fam(4); e.wait_for_function("document.querySelector('#said').textContent.length > 4 && !document.querySelector('#home').classList.contains('busy')"); ok('before the hour is up, the match is kept: ' + said(e)[:16], e.evaluate('!__t.R')); time.sleep(10)
+        [z.evaluate(OFF) for z in (g, b)]; time.sleep(KEEP - 6); e = fam(4); e.wait_for_function("document.querySelector('#said').textContent.length > 4 && !document.querySelector('#home').classList.contains('busy')"); ok('before the hour is up, the match is kept, and a computer’s seat is offered: ' + said(e)[:16], e.evaluate('!__t.R') and e.locator('[data-seat]').count() == 1); time.sleep(10)
         [z.evaluate(ON) for z in (b, g, c)]; [z.wait_for_function("!__t.R && document.querySelector('#said').textContent.includes('散了')", timeout=20000) for z in (b, g, c)]; ok('after it, phones that wake up go to the front page: ' + said(b), b.is_visible('#joinLink') and '#' not in b.url and '#' not in g.url); b.wait_for_timeout(200); b.screenshot(path='/tmp/r4-released.png')
-        e.tap('#joinLink'); e.wait_for_selector('.lob'); ok('and the next person finds an empty table', seats(e) == ['波叔', None, None, None]); ok('with a new QR code', scan(e).split('#')[1] != hash[1:])
+        e.tap('[data-a=cancel]'); e.tap('#joinLink'); e.wait_for_selector('.lob'); ok('and the next person finds an empty table', seats(e) == ['波叔', None, None, None]); ok('with a new QR code', scan(e).split('#')[1] != hash[1:])
         g.goto('about:blank'); g.goto(f'{URL}/?test=1{hash}'); g.tap('#joinLink'); g.wait_for_function("document.querySelector('#said').textContent.includes('QR Code')"); ok('so last time’s code no longer lets the friend in', g.evaluate('!__t.R'))
         ph.family = key; m = ph.read('matches')['matches']; ph.family = None; last = m[0]; ok(f"the match is in the record as unfinished, and does not count ({last['people']} people, {last['hands']} hand)", last['ended'] and not last['finished'] and not last['counts'] and last['people'] == 3)
         # ---- tables with a code ----
@@ -57,10 +54,10 @@ try:
         w = go(''); w.fill('#name', '客人'); w.fill('#code', code); w.tap('[data-a=join]'); w.wait_for_function(f"document.querySelector('#said').textContent.includes('{code}')"); ok('an hour with nobody there: that table is gone too: ' + said(w)[:14], True); x.evaluate(ON); x.wait_for_function("!__t.R && document.querySelector('#said').textContent.includes('散了')", timeout=15000); ok('and its phone goes to the front page', True)
         # ---- the server stops and starts while everyone is away: the hour is counted from when they left ----
         def pair(): # two tables with a match on: one is left for the whole hour, one for part of it
-            s = go(''); s.fill('#name', '阿何'); s.tap('[data-a=open]'); s.wait_for_selector('.lob'); s.tap('[data-a=fill]'); s.wait_for_function('__t.R.seats.every(Boolean)'); s.tap('.big'); s.wait_for_function("__t.R.phase === 'play'"); return s
+            s = go(''); s.fill('#name', '阿何'); s.tap('[data-a=open]'); s.wait_for_selector('.lob'); s.tap('.big'); s.wait_for_function("__t.R.phase === 'play'"); return s
         s, s2 = pair(), pair(); code, code2 = [k.evaluate('__t.R.code') for k in (s, s2)]; s.evaluate(OFF); left = time.time(); time.sleep(6); os.killpg(srv.pid, signal.SIGTERM); srv.wait(); srv = server(); s2.wait_for_function("document.querySelector('#sheet').hidden || document.querySelector('#sheet').dataset.kind !== 'off'", timeout=20000); time.sleep(max(0, left + KEEP + 5 - time.time()))
         def ask(c): w = go(''); w.fill('#name', '客人'); w.fill('#code', c); w.tap('[data-a=join]'); w.wait_for_function("document.querySelector('#said').textContent.length > 4 && !document.querySelector('#home').classList.contains('busy')"); return said(w)
-        ok('left before a server restart: gone when its hour is up', '找不到' in ask(code)); ok('someone who came back after the restart keeps the match', s2.evaluate("__t.R?.phase") == 'play' and '坐滿' in ask(code2))
+        ok('left before a server restart: gone when its hour is up', '找不到' in ask(code)); ok('someone who came back after the restart keeps the match', s2.evaluate("__t.R?.phase") == 'play' and '電腦的座位' in ask(code2))
         ok('no page errors', not ph.errs); print(ph.errs or '')
 finally: os.killpg(srv.pid, signal.SIGTERM)
 print('PASS' if not bad else f'FAILED: {bad}'); sys.exit(bool(bad))

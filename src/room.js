@@ -112,7 +112,7 @@ export class Room {
         const free = [0, 1, 2, 3].filter(q => d.seats[q]?.bot), lost = d.seats.map((p, q) => p && !p.bot && !p.here && p.lost && !(member && p.m) ? { seat: q, name: p.name } : null).filter(Boolean), old = d.people.find(e => e.left && (member ? e.m === member : e.token === token))?.last;
         if (!free.length) return this.send(cid, { k: 'full', lost }); i = free.includes(old) ? old : free.includes(m.sit) ? m.sit : free.length === 1 && !lost.length ? free[0] : -1;
         if (i < 0) return this.send(cid, { k: 'pick', lost, free: free.map(q => ({ seat: q, bot: d.seats[q].bot, wind: seatWind(d.table, q), score: d.table.scores[q] })) });
-        d.seats[i] = { id: d.nextId++, token, name, m: member, bot: 0, here: true, gone: null, lost: false }; if (this.playing) this.take(i, now);
+        d.seats[i] = { id: d.nextId++, token, name, m: member, bot: 0, here: true, gone: null, lost: false }; if (this.playing) { this.take(i, now); c.sat = true; }
       }
     }
     const old = this.cidOf(i); if (old && old !== cid) { this.conns.get(old).seat = null; this.send(old, { k: 'moved' }); }
@@ -241,6 +241,6 @@ export class Room {
   tellOne(cid, now) {
     const me = this.seatOf(cid); if (me === null) return; const d = this.d, t = d.table;
     this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, rec: !!d.family, ...(d.code === GROUP ? { pass: d.pass } : {}), seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost, rest: p.rest ?? null, coach: !!p.coach }),
-      clock: this.clockAt === null ? null : { left: Math.max(0, this.clockAt - now), of: d.set.clock * 1000 }, v: t ? view(t, me) : null, ...(d.phase === 'end' ? { results: this.results(this.d.done).map(({ m, ...e }) => e) } : {}) });
+      clock: this.clockAt === null ? null : { left: Math.max(0, this.clockAt - now), of: d.set.clock * 1000 }, v: t ? view(t, me) : null, ...(this.conns.get(cid).sat ? { sat: true } : {}), ...(d.phase === 'end' ? { results: this.results(this.d.done).map(({ m, ...e }) => e) } : {}) }); this.conns.get(cid).sat = false; // sat: they have just taken over a computer's seat
   }
 }

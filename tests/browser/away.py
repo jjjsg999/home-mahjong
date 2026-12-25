@@ -2,7 +2,7 @@
 from phones import *
 HIDE = "h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); Object.defineProperty(document, 'visibilityState', { value: h ? 'hidden' : 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }"
 with sync_playwright() as p:
-    ph = Phones(p, 393, 660); a, b = ph.table(2); a.tap('[data-a=fill]'); ph.start(); a.wait_for_timeout(1500); cdp = a.context.new_cdp_session(a)
+    ph = Phones(p, 393, 660); a, b = ph.table(2); ph.start(full=False); a.wait_for_timeout(1500); cdp = a.context.new_cdp_session(a)
     for label, secs in (('a glance at another app, 2 s', 2), ('locked for 10 s', 10), ('locked for 40 s, long enough for the line to be dropped', 40)):
         mine = a.evaluate('__t.R.v.seats[__t.R.me].hand'); a.evaluate(HIDE, True); a.wait_for_timeout(150); cdp.send('Page.setWebLifecycleState', {'state': 'frozen'})
         if secs > 5: b.wait_for_selector('#sheet[data-kind=lost]:not([hidden])', timeout=9000); q = b.evaluate('__t.R.v.q'); b.wait_for_timeout((secs - 4) * 1000); assert b.evaluate('[__t.R.v.q, __t.R.paused]') == [q, True], 'the table moved'; seen = b.inner_text('#sheet h2')

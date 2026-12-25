@@ -1,34 +1,29 @@
-# Computer players that fill in for people (plan, not built)
+# Computer players that fill in for people (agreed and built 25 December 2026)
 
-## Agreed on 25 December 2026
-- A match can start with one person. Computers take the empty seats.
-- Someone who joins takes over a computer's seat at once, with its tiles.
-- Someone can leave in the middle of a match, and a computer carries on for them.
-- Someone can ask a computer to play for them during a short break, and take over again when they are back.
-- A phone that drops by accident: the table waits, as now, until the host lets a computer play. The person gets the seat back as soon as they return.
-- Points: on a break they stay the person's. After leaving for good they are the computer's, and the person keeps what they had when they left.
-- 雀王榜 counts finished matches with two or more real people, with places among the people only.
-- The host picks how well the computers play.
+## Seats
+- A match can start with one person. Computers take the empty seats, and are gone when the match is over.
+- Someone who joins takes over a computer's seat at once, with its tiles. With more than one computer they tap which seat. Someone who had left gets their old seat back if a computer still has it. The table is full only with four people in it.
+- **Leaving for good:** a computer carries on. When the last person leaves, the match ends unfinished.
+- **A break (小休):** a computer plays until they tap 我回來了.
+- **A dropped phone:** the table waits until the host lets a computer play. The person has the seat back the moment they return. If the host drops, the next person present is the host.
+- Computers never play among themselves. If every person is on a break, the table waits.
 
-## Suggested, to be confirmed
-- A person's result is what was won or lost while the seat was theirs, breaks included. Someone who joins late starts from zero, and does not inherit the computer's wins or losses.
-- To get a place, a person must have played at least half of the hands themselves. Anyone who left for good is placed below everyone who stayed. Points always count towards the total.
-- Two levels, easy and strong, chosen in the table rules. The same level plays during a break.
+## Points and places
+- On a break the points stay the person's. After leaving for good they are the computer's, and the person keeps what they had when they left.
+- Joining late starts from zero: the computer's wins and losses are not inherited.
+- 雀王榜 counts finished matches with two or more real people, ranked among the people only.
+- A place needs at least half of the hands played in person. A hand is a person's if they made at least as many of its decisions as a computer. Anyone who left for good is placed after everyone who stayed. Equal points share a place. With fewer than two people who qualify there are no places. Points always count.
 
-## Follows from the above
-- A drop counts as a break. If the host drops, the next person present is the host, as now. If nobody is left, nobody decides: the table waits, and is let go after an hour.
-- Computers never play on without a person. If the last person leaves for good, the match ends as unfinished.
-- Someone who comes back after leaving gets their old seat if a computer still has it. Otherwise, with more than one computer at the table, they tap which seat to take.
-- The table is full only with four people in it. A fifth person is told so, as now.
-- Practising alone needs no table of its own any more, and the rule that a solo match gives way after 30 seconds goes: the next person simply takes a seat.
-- A computer sees only what a phone in its seat would be sent.
-- The record says for each hand who had each seat and whether a computer played it. New fields only, so that the newest backup can still read it. Coaching looks only at a person's own decisions.
-- `table(key)` keeps its shape for J Games Library. Someone on a break is still seated; someone who left for good is not.
+## The two levels (the host picks, 易 by default)
+Both see only what a phone in that seat would be sent.
+- **易** collects one suit and good honours, and avoids feeding a set that would make it pay alone.
+- **強** adds up every way its hand could still reach 3 faan, how likely each is with the tiles still unseen, and what it pays, less the risk that a throw is wanted. The odds of a dangerous throw were counted from simulated matches.
 
-## Order
-1. Seats: start with one, join, leave, break, the host's button, and whose points they are. With an easy level that at least avoids 包牌.
-2. The strong level. Proven by thousands of simulated matches against the easy one.
-3. Then the 雀王榜 mock-up.
+| Simulated | Hands | Drawn | One seat of 強 | One seat of 易 |
+|---|---|---|---|---|
+| One 強, three 易 | 4,269 | 23% | wins 32.5%, +9.3 points a hand | wins 14.8%, -3.1 |
+| Three 強, one 易 | 2,138 | 20% | wins 22.7%, +2.1 | wins 11.6%, -6.4 |
+| Four 易 | 6,172 | 30% | | wins 17.4% |
 
-## Today
-`src/standin.js` is the only computer player. It chases one suit and never looks at danger. With four of them, 1,748 hands: 23% drawn, and 23% of the wins were paid by one person through 包牌, nearly all for 十二張落地.
+## In the record
+Every hand has `who` (the number of the person in each seat, -1 for a computer) and `cpu` (how many of the seat's decisions a computer made). In the move-by-move record a computer's decision ends in 2. Each match has a line for everyone who took part in the table `result`.
