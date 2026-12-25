@@ -3,9 +3,11 @@
 // saves data() after every change, and calls tick(now) once the time reaches wakeAt.
 import { newMatch, act, advance, nextHand, view, options } from './table.js';
 import { standIn } from './standin.js';
+import { beginHand, note, endHand, tiers } from './record.js';
+import { KEY } from './family.js';
 import { CAPS } from '../public/js/rules.js';
 
-export const VERSION = 1;
+export const VERSION = 2;
 export const BEAT = 620;                 // how long a thrown tile lies there before the next player draws
 export const GRACE = 4000;               // a phone may vanish this long (a reload, a lift) before the table stops for it
 export const RATE = 8, BURST = 25;       // messages a second allowed from one phone
@@ -19,6 +21,8 @@ export class Room {
   constructor({ send, data = null, code = '', random = Math.random, now = 0, pace = 1 }) { // pace: tests run the short waits faster
     this.pace = pace; this.send = send; this.random = random; this.conns = new Map(); // cid -> {seat, tokens, at}
     this.d = data || { code, seats: [null, null, null, null], set: { ...SETTINGS }, host: null, phase: 'lobby', table: null, ready: [], nextId: 1, bot: 0 };
+    // family: whose record this table's matches go to. match and hand: what is being recorded. out: entries still to be delivered there.
+    this.d.family ??= null; this.d.match ??= null; this.d.hand ??= null; this.d.out ??= []; this.d.asked ??= { q: -1, at: null };
     this.beatAt = null; this.botAt = null; this.clockAt = null; this.clockQ = -1; this.nudgedAt = 0; this.dirty = false;
     // after a restart every phone has to connect again, so nobody is here yet
     for (const p of this.d.seats) if (p) p.here = !!p.bot, p.gone = p.bot ? null : now;
@@ -46,12 +50,13 @@ export class Room {
     if (!p.here) this.back(i, now);
     if (m.k === 'back') return this.tell(now);
     if (m.k === 'leave') return this.leave(cid, i, now);
-    if (m.k === 'act') { if (!this.playing || this.paused || !d.table || m.q !== d.table.q || !m.a || typeof m.a !== 'object') return this.tellOne(cid, now); return act(d.table, i, m.a) ? this.changed(now) : this.tellOne(cid, now); }
+    if (m.k === 'act') { if (!this.playing || this.paused || !d.table || m.q !== d.table.q || !m.a || typeof m.a !== 'object') return this.tellOne(cid, now); return this.play(i, m.a, now) ? this.changed(now) : this.tellOne(cid, now); }
+    if (m.k === 'coach') { if (p.m) { p.coach = !!m.on; this.changed(now); } return; }
     if (m.k === 'nudge') return this.nudge(i, now);
     if (m.k === 'ready') { if (this.playing && d.table.phase === 'over' && !d.ready.includes(i)) { d.ready.push(i); this.maybeNext(now); } return; }
     if (m.k === 'name') { p.name = clean(m.name) || p.name; return this.changed(now); }
     const host = i === this.hostSeat;
-    if (m.k === 'end' && host && this.playing) { d.table.phase = 'end'; d.phase = 'end'; return this.changed(now); }
+    if (m.k === 'end' && host && this.playing) { d.table.phase = 'end'; d.phase = 'end'; this.record(now, false); return this.changed(now); }
     if (m.k === 'again' && d.phase === 'end') { d.phase = 'lobby'; d.table = null; d.ready = []; for (let q = 0; q < 4; q++) if (d.seats[q]?.lost) this.remove(q); return this.changed(now); }
     if (d.phase !== 'lobby') return;
     if (m.k === 'sit') { const j = m.seat; if ([0, 1, 2, 3].includes(j) && j !== i) { const a = this.cidOf(i), b = this.cidOf(j); [d.seats[i], d.seats[j]] = [d.seats[j], d.seats[i]]; if (a) this.conns.get(a).seat = j; if (b) this.conns.get(b).seat = i; this.changed(now); } return; }
@@ -59,34 +64,41 @@ export class Room {
     if (m.k === 'set') { const s = m.set || {}, n = d.set; if (CAPS.includes(s.cap)) n.cap = s.cap; if (typeof s.flowers === 'boolean') n.flowers = s.flowers; if (typeof s.bao === 'boolean') n.bao = s.bao; if (ROUNDS.includes(s.rounds)) n.rounds = s.rounds; if (CLOCKS.includes(s.clock)) n.clock = s.clock; return this.changed(now); }
     if (m.k === 'fill') { for (let q = 0; q < 4; q++) if (m.on && !d.seats[q]) d.seats[q] = { id: d.nextId++, token: null, name: '', bot: ++d.bot % 3 + 1, here: true, gone: null, lost: false }; else if (!m.on && d.seats[q]?.bot) d.seats[q] = null; return this.changed(now); }
     if (m.k === 'kick') { const q = m.seat; if ([0, 1, 2, 3].includes(q) && q !== i && d.seats[q]) { const k = this.cidOf(q); if (k) { this.conns.get(k).seat = null; this.send(k, { k: 'kicked' }); } this.remove(q); this.changed(now); } return; }
-    if (m.k === 'start' && d.seats.every(q => q && q.here)) { d.phase = 'play'; d.ready = []; d.table = newMatch(d.set, Math.floor(this.random() * 2 ** 31), Math.floor(this.random() * 4)); this.changed(now); }
+    if (m.k === 'start' && d.seats.every(q => q && q.here)) { d.phase = 'play'; d.ready = []; d.table = newMatch(d.set, Math.floor(this.random() * 2 ** 31), Math.floor(this.random() * 4));
+      d.hand = null; d.match = d.family ? { id: Array.from({ length: 12 }, () => Math.floor(this.random() * 36).toString(36)).join(''), at: now, set: d.table.set, seats: d.seats.map(q => ({ m: q.m ?? null, name: q.name, bot: q.bot })) } : null; if (d.match) this.post({ k: 'start', match: d.match }); this.changed(now); }
   }
 
   join(cid, c, m, now) {
     const d = this.d, name = clean(m.name), token = typeof m.token === 'string' && /^[\w-]{8,64}$/.test(m.token) ? m.token : null;
     if (m.v !== VERSION) return this.send(cid, { k: 'old' });
     if (!token || c.seat !== null) return;
+    const fam = typeof m.family === 'string' && KEY.test(m.family) ? m.family : null; if (fam && !d.family && d.phase === 'lobby' && (this.empty ? m.create : m.create !== 'new')) d.family = fam;
+    const member = fam && fam === d.family && Number.isInteger(m.member) && m.member > 0 && m.member < 1000 ? m.member : null;
     let i = d.seats.findIndex(p => p && p.token === token);
+    // someone from the family list: if that name dropped, this is them on another phone; if that name is here, one of the two tapped the wrong name
+    const same = member === null ? -1 : d.seats.findIndex(p => p && p.m === member);
+    if (same >= 0 && same !== i) { if (i >= 0 || (d.seats[same].here && !m.move)) return this.send(cid, { k: 'dup', name: d.seats[same].name, move: i < 0 }); i = same; // move: they said it is them, on another device
+      d.seats[i].token = token; }
     if (i >= 0 && m.fresh && this.cidOf(i) && d.seats[i].here) return this.send(cid, { k: 'token' }); // another window of the same phone is already sitting here
     if (i < 0) {
       if (this.empty && !m.create) return this.send(cid, { k: 'none' });
       if (!this.empty && m.create === 'new') return this.send(cid, { k: 'taken' });
       if (Number.isInteger(m.take) && d.seats[m.take] && !d.seats[m.take].bot && !d.seats[m.take].here && d.seats[m.take].lost) { i = m.take; d.seats[i].token = token; } // a friend's new phone takes over the seat they dropped from
-      else if (d.phase === 'lobby' && (i = [0, 1, 2, 3].find(q => !d.seats[q]) ?? d.seats.findIndex(p => p.bot)) >= 0) d.seats[i] = { id: d.nextId++, token, name, bot: 0, here: true, gone: null, lost: false };
+      else if (d.phase === 'lobby' && (i = [0, 1, 2, 3].find(q => !d.seats[q]) ?? d.seats.findIndex(p => p.bot)) >= 0) d.seats[i] = { id: d.nextId++, token, name, m: member, bot: 0, here: true, gone: null, lost: false };
       else return this.send(cid, { k: 'full', lost: d.seats.map((p, q) => p && !p.bot && !p.here && p.lost ? { seat: q, name: p.name } : null).filter(Boolean) });
     }
     const old = this.cidOf(i); if (old && old !== cid) { this.conns.get(old).seat = null; this.send(old, { k: 'moved' }); }
-    c.seat = i; const p = d.seats[i]; if (name) p.name = name; if (d.host === null || !d.seats.some(q => q && q.id === d.host)) d.host = p.id;
+    c.seat = i; const p = d.seats[i]; if (name) p.name = name; if (d.phase === 'lobby' && fam === d.family) p.m = member; if (p.m) p.coach = !!m.coach; if (d.host === null || !d.seats.some(q => q && q.id === d.host)) d.host = p.id;
     this.back(i, now); this.changed(now);
   }
   back(i, now) { const p = this.d.seats[i], was = this.paused; p.here = true; p.gone = null; if (p.lost) { p.lost = false; this.dirty = true; } if (was && !this.paused) this.resume(now); }
   // The phone vanished. for sure: they chose to leave, so nobody needs to wait to find out.
   gone(i, now, sure) { const p = this.d.seats[i]; if (!p || p.bot) return; p.here = false; p.gone ??= now; if (sure) this.lose(i, now); this.plan(now); this.tell(now); }
-  lose(i, now) { const p = this.d.seats[i], was = this.paused; p.lost = true; this.dirty = true; if (!was && this.paused) this.clockLeft = this.clockAt === null ? null : Math.max(3000, this.clockAt - now); }
-  resume(now) { this.beatAt = this.botAt = null; if (this.clockLeft != null) { this.clockAt = now + this.clockLeft; this.clockQ = this.d.table.q; } this.clockLeft = null; this.plan(now); }
+  lose(i, now) { const p = this.d.seats[i], was = this.paused; p.lost = true; this.dirty = true; if (!was && this.paused) this.d.stopped = now; if (!was && this.paused) this.clockLeft = this.clockAt === null ? null : Math.max(3000, this.clockAt - now); }
+  resume(now) { if (this.d.stopped && this.d.asked.at !== null) this.d.asked.at += now - this.d.stopped; this.d.stopped = null; this.beatAt = this.botAt = null; if (this.clockLeft != null) { this.clockAt = now + this.clockLeft; this.clockQ = this.d.table.q; } this.clockLeft = null; this.plan(now); }
   close(cid, now) { const i = this.seatOf(cid); this.conns.delete(cid); if (i !== null && this.d.seats[i]) this.gone(i, now, false); }
   leave(cid, i, now) { this.conns.get(cid).seat = null; if (this.d.phase === 'lobby') { this.remove(i); this.changed(now); } else this.gone(i, now, true); }
-  remove(i) { const p = this.d.seats[i], d = this.d; d.seats[i] = null; if (p && p.id === d.host) d.host = d.seats.filter(q => q && !q.bot).sort((a, b) => a.id - b.id)[0]?.id ?? null; if (this.empty) { d.seats = [null, null, null, null]; d.host = null; d.set = { ...SETTINGS }; } }
+  remove(i) { const p = this.d.seats[i], d = this.d; d.seats[i] = null; if (p && p.id === d.host) d.host = d.seats.filter(q => q && !q.bot).sort((a, b) => a.id - b.id)[0]?.id ?? null; if (this.empty) { d.seats = [null, null, null, null]; d.host = null; d.set = { ...SETTINGS }; d.family = null; } }
 
   // Whoever the table is waiting for. A claim is private, so only those being asked are told.
   nudge(from, now) {
@@ -96,8 +108,19 @@ export class Room {
   }
   maybeNext(now) {
     const d = this.d; for (let i = 0; i < 4; i++) if (d.seats[i].bot && !d.ready.includes(i)) d.ready.push(i);
-    if (d.ready.length === 4) { d.ready = []; nextHand(d.table); if (d.table.phase === 'end') d.phase = 'end'; }
+    if (d.ready.length === 4) { d.ready = []; nextHand(d.table); if (d.table.phase === 'end') { d.phase = 'end'; this.record(now, true); } }
     this.changed(now);
+  }
+
+  // ---- the record ----
+  play(i, a, now, byClock = false) { const d = this.d; if (!act(d.table, i, a)) return false; if (d.hand) note(d.hand, i, a, d.asked.at === null ? null : now - d.asked.at, byClock); return true; }
+  post(e) { const d = this.d; d.out.push({ f: d.family, ...e }); if (d.out.length > 200) d.out.shift(); }
+  // Start a record when a hand is dealt, and hand it over as soon as it ends. over: null while playing, then whether the match was finished.
+  record(now, over = null) {
+    const d = this.d, t = d.table, coach = () => d.seats.map((p, i) => p?.coach ? i : -1).filter(i => i >= 0); if (!d.match || !t) return;
+    if (d.hand && (t.phase === 'over' || over !== null)) { const [basic, full] = tiers(endHand(d.hand, t, now)); this.post({ k: 'hand', match: d.match.id, basic, full }); d.hand = null; }
+    else if (!d.hand && t.phase === 'turn' && !t.throws && over === null) d.hand = beginHand(t, now, coach());
+    if (over !== null) { this.post({ k: 'end', match: d.match.id, at: now, finished: over, scores: [...t.scores] }); d.match = null; }
   }
 
   // ---- time ----
@@ -116,17 +139,17 @@ export class Room {
     for (let i = 0; i < 4; i++) { const p = d.seats[i]; if (!p.here && !p.lost && p.gone !== null && now >= p.gone + GRACE) { this.lose(i, now); hit = true; } }
     if (!this.paused) {
       if (this.beatAt !== null && now >= this.beatAt) { this.beatAt = null; advance(d.table); hit = true; }
-      else if (this.botAt !== null && now >= this.botAt) { this.botAt = null; const i = this.nextBot(); if (i !== null) { act(d.table, i, standIn(view(d.table, i))); hit = true; } }
+      else if (this.botAt !== null && now >= this.botAt) { this.botAt = null; const i = this.nextBot(); if (i !== null) { this.play(i, standIn(view(d.table, i)), now); hit = true; } }
       else if (this.clockAt !== null && now >= this.clockAt) { // out of time: throw the tile just drawn, or pass
         const t = d.table; this.clockAt = null; hit = true;
-        if (t.phase === 'turn') act(t, t.turn, { t: 'throw', id: t.drawn ?? t.hands[t.turn].at(-1) });
-        else if (t.phase === 'claim') for (const p of Object.keys(t.claim.offers).map(Number)) if (t.phase === 'claim' && options(t, p)) act(t, p, { t: 'pass' });
+        if (t.phase === 'turn') this.play(t.turn, { t: 'throw', id: t.drawn ?? t.hands[t.turn].at(-1) }, now, true);
+        else if (t.phase === 'claim') for (const p of Object.keys(t.claim.offers).map(Number)) if (t.phase === 'claim' && options(t, p)) this.play(p, { t: 'pass' }, now, true);
       }
     }
     if (hit) this.changed(now);
   }
   changed(now) {
-    this.dirty = true; const t = this.d.table;
+    this.dirty = true; const t = this.d.table; if (t && t.q !== this.d.asked.q) this.d.asked = { q: t.q, at: now }; if (this.playing) this.record(now);
     if (this.playing && t.phase === 'over' && !this.d.ready.length && this.d.seats.some(p => p.bot)) this.d.ready = [0, 1, 2, 3].filter(i => this.d.seats[i].bot);
     this.plan(now); this.tell(now);
   }
@@ -135,7 +158,7 @@ export class Room {
   tell(now) { for (const cid of this.conns.keys()) this.tellOne(cid, now); }
   tellOne(cid, now) {
     const me = this.seatOf(cid); if (me === null) return; const d = this.d, t = d.table;
-    this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost }),
+    this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, rec: !!d.family, seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost, coach: !!p.coach }),
       clock: this.clockAt === null ? null : { left: Math.max(0, this.clockAt - now), of: d.set.clock * 1000 }, v: t ? view(t, me) : null });
   }
 }

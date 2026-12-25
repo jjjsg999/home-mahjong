@@ -2,6 +2,7 @@
 // between messages. Everything about the game itself is in room.js and table.js.
 import { DurableObject } from 'cloudflare:workers';
 import { Room } from './room.js';
+import { Family, KEY } from './family.js';
 
 const CODE = /^\/ws\/([A-Z]{4})$/;
 const CHECK = 10_000, SILENT = 22_000;                             // look for phones that vanished without saying so
@@ -34,31 +35,61 @@ export class TableRoom extends DurableObject {
   // Save first, then send, so no phone ever sees a move that could be forgotten.
   async settle() {
     const r = this.room, out = this.out; this.out = [];
-    if (r.dirty) { r.dirty = false; if (r.empty) await this.ctx.storage.delete('room'); else await this.ctx.storage.put('room', r.data()); }
+    if (r.dirty) { r.dirty = false; if (r.empty && !r.d.out.length) await this.ctx.storage.delete('room'); else await this.ctx.storage.put('room', r.data()); }
     for (const [cid, ws] of this.lines) { const c = r.conns.get(cid), a = ws.deserializeAttachment(), seat = c?.seat ?? null, id = seat === null ? null : r.d.seats[seat]?.id ?? null, away = seat !== null && !r.d.seats[seat]?.here; if (a && (a.seat !== seat || a.id !== id || !!a.away !== away)) ws.serializeAttachment({ ...a, seat, id, away }); }
     for (const [cid, text] of out) { try { this.lines.get(cid)?.send(text); } catch {} }
-    this.wake(); if (await this.ctx.storage.getAlarm() === null && !r.empty) await this.ctx.storage.setAlarm(Date.now() + CHECK);
+    this.wake(); this.deliver(); if (await this.ctx.storage.getAlarm() === null && (!r.empty || r.d.out.length)) await this.ctx.storage.setAlarm(Date.now() + CHECK);
   }
   wake() {
     clearTimeout(this.timer); this.timer = null; const at = this.room.wakeAt; if (at === null) return;
     this.timer = setTimeout(async () => { this.timer = null; this.room.tick(Math.max(at, Date.now())); await this.settle(); }, Math.max(0, at - Date.now()) + 2);
   }
+  // Hand finished hands to the family's record. If that fails they stay saved here, and the next move or alarm tries again.
+  async deliver() {
+    if (this.busy) return; this.busy = true; const d = this.room.d;
+    try { while (d.out.length) { const f = d.out[0].f, batch = []; for (const e of d.out) { if (e.f !== f || batch.length === 10) break; batch.push(e); } await this.family(f).keep(batch); d.out.splice(0, batch.length); await this.ctx.storage.put('room', this.room.data()); } } catch (e) { console.log('record not delivered yet:', e?.message); } finally { this.busy = false; }
+  }
+  family(key) { return this.env.TABLES.get(this.env.TABLES.idFromName('family:' + key)); }
+  // The same kind of object, under the name family:<key>, keeps one family's names and matches. It never holds a table.
+  get book() { return this.pages ??= new Family(this.ctx.storage.sql); }
+  keep(entries) { return this.book.keep(entries); }
+  createFamily(names) { return this.book.create(names); }
+  setCoach(id, on) { return this.book.setCoach(id, on); }
+  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'size' ? b.size() : b.everything() : null; }
+
   async alarm() {
+    if (this.book.exists) return; // a family's record is never cleared away
     const now = Date.now(), r = this.room;
     for (const [cid, ws] of [...this.lines]) { const a = ws.deserializeAttachment(), heard = Math.max(a?.at ?? 0, r.conns.get(cid)?.at ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0); if (now - heard > SILENT) await this.lost(ws); }
     r.tick(now); await this.settle();
     if (this.lines.size) { await this.ctx.storage.delete('since'); await this.ctx.storage.setAlarm(now + (r.playing ? CHECK : 3 * CHECK)); return; }
+    if (r.d.out.length) { await this.deliver(); if (r.d.out.length) { await this.ctx.storage.setAlarm(now + 3 * CHECK); return; } }
     const since = (await this.ctx.storage.get('since')) ?? now, keep = r.playing ? KEEP_GAME : KEEP_LOBBY;
     if (r.empty || now - since >= keep) { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); this.room = new Room({ send: (cid, m) => this.out.push([cid, JSON.stringify(m)]), now, pace: this.pace, random }); return; }
     await this.ctx.storage.put('since', since); await this.ctx.storage.setAlarm(since + keep);
   }
 }
 
+// The family list. The key travels in a header, not in the address, so it stays out of logs and history.
+async function family(req, env, what, id) {
+  const say = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), at = key => env.TABLES.get(env.TABLES.idFromName('family:' + key));
+  if (req.method === 'POST' && !what) {
+    const text = await req.text(); let names = null; try { names = text.length < 1000 && JSON.parse(text).names; } catch {}
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => (b % 36).toString(36)).join('');
+    return Array.isArray(names) && await at(key).createFamily(names) ? say({ key }) : say({ error: 'names' }, 400);
+  }
+  const key = req.headers.get('X-Family') || ''; if (!what || !KEY.test(key)) return say({ error: 'key' }, 404);
+  if (req.method === 'POST' && what === 'coach') { const text = await req.text(); let b = null; try { b = text.length < 200 && JSON.parse(text); } catch {} const names = b && Number.isInteger(b.member) ? await at(key).setCoach(b.member, b.on === true) : null; return names ? say({ names }) : say({ error: 'none' }, 404); }
+  if (req.method !== 'GET' || what === 'coach') return say({ error: 'method' }, 405);
+  const found = await at(key).read(what, id); return found ? say(found) : say({ error: 'none' }, 404);
+}
+
 export default {
-  fetch(req, env) {
-    const url = new URL(req.url), m = url.pathname.match(CODE);
-    if (!m) return new Response('Not found', { status: 404 });
+  async fetch(req, env) {
+    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
+    if (!m && !api) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
+    if (api) return family(req, env, api[1], api[2]);
     return env.TABLES.get(env.TABLES.idFromName(m[1])).fetch(req);
   },
 };

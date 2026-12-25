@@ -10,7 +10,17 @@ const WIND = '東南西北', COL = ['#e4503c', '#f2ab2e', '#58b1ec', '#b98af0'],
 const store = { get(k, d = '') { try { return localStorage.getItem('hjw-' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('hjw-' + k, v); } catch {} } };
 let lang = store.get('lang', 'zh') === 'en' ? 'en' : 'zh', name = store.get('name');
 let net = null, online = true, R = null;          // the line, whether it is up, and the last thing the room said
-let invite = /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : '', said = null, busy = false;
+// A link may carry a table (#KONG), a family (#f.key) or both (#KONG.key). The phone remembers its family and which name is its own.
+const readLink = () => { const m = location.hash.match(/^#(?:([A-Za-z]{4})|f)(?:\.([a-z0-9]{12}))?$/); return { table: m?.[1]?.toUpperCase() || '', family: m?.[2] || '' }; };
+let fam = { key: store.get('family'), names: [] }, me0 = +store.get('member', 0) || 0; try { fam.names = JSON.parse(store.get('names', '[]')); } catch {}
+const member = () => fam.names.find(n => n.id === me0), known = () => fam.names.length > 0, guest = () => !known() || me0 < 0, myName = () => guest() ? name.trim() : member()?.name || '';
+function useFamily(key) { if (!key || key === fam.key) return; fam = { key, names: [] }; me0 = 0; store.set('family', key); store.set('names', '[]'); store.set('member', 0); }
+async function loadFamily() {
+  const key = fam.key; if (!key) return; try {
+    const r = await fetch('/api/family/names', { headers: { 'X-Family': key }, cache: 'no-store' }); if (key !== fam.key) return;
+    if (r.status === 404) { fam = { key: '', names: [] }; store.set('family', ''); store.set('names', '[]'); } else if (r.ok) { fam.names = (await r.json()).names; store.set('names', JSON.stringify(fam.names)); if (me0 > 0 && !member()) me0 = 0; const s = R?.seats[R.me]; if (s && member() && s.coach !== member().coach) net?.send({ k: 'coach', on: member().coach }); }
+  } catch { return; } if (!R) draw(); }
+let invite = readLink().table, said = null, busy = false; useFamily(readLink().family);
 let pick = null, choose = null, sent = -1, panel = null, results = -1, slow = false, asked = { q: -1, at: 0 }, seenEv = null, sure = '', offAt = 0, lobbyKey = '';
 const t = () => T[lang], pts = n => n.toLocaleString('en');
 const who = p => { const s = R.seats[p]; return !s ? t().empty : s.bot ? t().bots[s.bot] : s.name || (p === R.me ? t().you : t().winds[p]); }, whoYou = p => p === R.me && lang === 'en' ? 'You' : who(p);
@@ -48,7 +58,7 @@ function draw() {
   const sc = screen(); if (document.body.dataset.screen !== sc) { document.body.dataset.screen = sc; scrollTo(0, 0); }
   const down = sc === 'lobby' && !online && Date.now() - offAt > 900; $('net').hidden = !down; $('net').textContent = down ? t().re : '';
   $('home').hidden = sc !== 'home'; $('front').hidden = sc !== 'lobby'; stayAwake(sc === 'table');
-  if (sc === 'home') return home(); if (sc === 'lobby') return lobby();
+  if (sc === 'home') return home(); if (sc === 'lobby') return lobby(); over();
   const v = R.v, me = R.me, o = R.paused || sent === v.q ? null : v.ask, at = d => (me + d) % 4;
   for (const [id, p] of [['right', at(1)], ['top', at(2)], ['left', at(3)]]) {
     const ms = v.seats[p].melds, wide = ms.some(m => m.type === 'ckong') ? 4.05 : 3.1, mw = id === 'top' ? L.tw : Math.min(27 * L.u, (L.side - 4 * L.u) / wide, (L.tall - 100 * L.u) / (1.6 * Math.max(3, ms.length)));
@@ -96,7 +106,7 @@ function sheet(v) {
 }
 function result(v) {
   const r = v.result, rows = [0, 1, 2, 3].map(i => ((r.draw ? v.dealer : r.winner) + i) % 4), done = R.ready.includes(R.me);
-  return `<div class="res"><div class="rows">${rows.map(p => { const q = v.seats[p], d = r.pay[p], win = p === r.winner; return `<div class="row ${win ? 'winner' : ''}"><div class="line" style="--c:${COL[p]}"><b class="wind">${WIND[q.wind]}</b><span class="nm">${esc(who(p))}</span>${flowers(v, p)}${R.ready.includes(p) ? '<span class="ok" aria-label="Ready">✓</span>' : ''}<span class="pt">${pts(v.scores[p])}</span><span class="d ${d > 0 ? 'plus' : d < 0 ? 'minus' : ''}">${d ? (d > 0 ? '+' : '−') + Math.abs(d) : ''}</span></div>
+  return `<div class="res"><div class="rows">${rows.map(p => { const q = v.seats[p], d = r.pay[p], win = p === r.winner; return `<div class="row ${win ? 'winner' : ''}"><div class="line" style="--c:${COL[p]}"><b class="wind">${WIND[q.wind]}</b><span class="nm">${esc(who(p))}</span>${flowers(v, p)}${R.ready.includes(p) ? '<span class="ok" aria-label="Ready">✓</span>' : R.seats[p].lost ? `<span class="off">${t().dropped}</span>` : ''}<span class="pt">${pts(v.scores[p])}</span><span class="d ${d > 0 ? 'plus' : d < 0 ? 'minus' : ''}">${d ? (d > 0 ? '+' : '−') + Math.abs(d) : ''}</span></div>
     <div class="tiles">${q.melds.map(m => meld(m, p)).join('')}<span class="meld">${(q.hand || []).map(id => tile(id, '', edge(p))).join('')}</span>${win ? tile(r.id, 'winning', edge(r.self ? p : r.from)) : ''}${r.liable === p ? stamp('包牌', 'b') : p === r.from ? stamp('出銃', '') : ''}</div></div>`; }).join('')}</div>
     <div class="score"><h2>${r.draw ? t().drawn : (r.self ? t().wonSelf : t().won)(esc(whoYou(r.winner)))}</h2>${r.draw ? `<p>${t().drawnNote}</p>` : `<ul>${r.lines.map(l => `<li><span>${F[l[0]][lang === 'zh' ? 1 : 0]}${lang === 'en' ? ` <em>${F[l[0]][1]}</em>` : ''}</span><b>${r.limit ? (lang === 'zh' ? '爆棚' : t().limit) : l[1]}</b></li>`).join('')}</ul><div class="sum"><span>${t().total}${r.raw > r.faan ? `<small>${t().capAt(r.faan)}</small>` : ''}</span><b>${r.raw}</b> ${t().faan}</div><p>${paid(r)}</p>`}
     <button class="go" data-a="ready" ${done ? 'disabled' : ''}>${done ? t().readyN(R.ready.length) : t().ready}</button></div></div>`;
@@ -121,29 +131,46 @@ function home() {
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t()[e.dataset.t];
   $('name').placeholder = $('name').ariaLabel = t().name; $('code').placeholder = $('code').ariaLabel = t().codeIn; if (document.activeElement !== $('name')) $('name').value = name;
   $('invite').hidden = !invite; $('invite').textContent = invite ? t().invited(invite) : ''; $('openB').className = invite ? '' : 'go'; $('joinLink').hidden = !invite; $('joinLink').textContent = invite ? t().joinCode(invite) : ''; $('typed').hidden = !!invite;
-  $('home').classList.toggle('busy', busy); const el = $('said'); el.innerHTML = busy ? `${t().connecting} <button data-a="cancel">${t().cancel}</button>` : !said ? '' : said.lost ? `${t().fullTake}<span class="seats">${said.lost.map(s => `<button data-take="${s.seat}">${esc(t().takeSeat(s.name || t().winds[s.seat]))}</button>`).join('')}</span>` : said.k === 'old' ? `${t().old} <button data-a="reload">${t().reload}</button>` : esc(typeof t()[said.k] === 'function' ? t()[said.k](said.code) : t()[said.k]);
+  const pickName = known(); $('who').hidden = !pickName; $('name').hidden = pickName && !guest();
+  if (pickName) { const h = `<p>${t().whoAreYou}</p><div>${fam.names.map(n => `<button data-member="${n.id}" aria-pressed="${n.id === me0}">${esc(n.name)}</button>`).join('')}<button class="other" data-member="-1" aria-pressed="${me0 < 0}">${t().someoneElse}</button></div>`; if ($('who').innerHTML !== h) $('who').innerHTML = h; }
+  $('home').classList.toggle('busy', busy); const el = $('said'); el.innerHTML = busy ? `${t().connecting} <button data-a="cancel">${t().cancel}</button>` : !said ? '' : said.lost ? `${t().fullTake}<span class="seats">${said.lost.map(s => `<button data-take="${s.seat}">${esc(t().takeSeat(s.name || t().winds[s.seat]))}</button>`).join('')}</span>` : said.k === 'old' ? `${t().old} <button data-a="reload">${t().reload}</button>` : esc(typeof t()[said.k] === 'function' ? t()[said.k](said.name ?? said.code) : t()[said.k]) + (said.move ? `<br><button data-a="moveHere">${t().moveHere}</button>` : '');
+  over();
 }
+// Personal settings, opened from the home page or the waiting room. Coaching goes with the person's name, the rest with this device.
+let size = null; const room = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1000)).toLocaleString('en')} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+async function loadSize() { size = null; if (!fam.key) return; try { const r = await fetch('/api/family/size', { headers: { 'X-Family': fam.key }, cache: 'no-store' }); if (r.ok) { size = await r.json(); if (panel === 'settings') draw(); } } catch {} }
+async function setCoach(on) {
+  const m = member(); if (!m) return; m.coach = on; draw(); try { const r = await fetch('/api/family/coach', { method: 'POST', headers: { 'X-Family': fam.key }, body: JSON.stringify({ member: m.id, on }) }); if (!r.ok) throw 0; fam.names = (await r.json()).names; store.set('names', JSON.stringify(fam.names)); net?.send({ k: 'coach', on }); } catch { m.coach = !on; coachErr = true; } draw(); }
+let coachErr = false;
+function settings() {
+  const m = guest() ? null : member(), full = size ? size.bytes / size.limit * 100 : 0;
+  return `<div class="list set"><header><h2>${t().settings}${m ? `<em>${esc(m.name)}</em>` : ''}</h2><button class="go" data-a="close">${t().close}</button></header><div class="body">
+    <h3>${t().recHead}</h3>${known() ? `<div class="tier"><strong>${t().basic}</strong><b>${t().always}</b><p>${t().basicNote}</p></div><div class="tier">${m ? toggle('coach', t().coach, m.coach) : `<strong>${t().coach}</strong>`}<p>${m ? t().coachNote : t().coachWho}${coachErr ? `<br><b>${t().coachErr}</b>` : ''}</p></div>` : `<p>${t().noFamily}</p>`}
+    ${known() ? `<h3>${t().storage}</h3>${size ? `<div class="bar"><i style="width:${Math.max(.6, full)}%"></i></div><p><strong>${room(size.bytes)}</strong> / 5 GB${lang === 'zh' ? '，' : ', '}${t().sizeOf(size.matches, size.hands)}${size.full ? `<br>${t().coachPart(room(size.full), size.coached)}` : ''}</p>` : `<p>…</p>`}` : ''}
+    <h3>${t().device}</h3>${toggle('tileSound', t().sounds, sound.tiles)}${toggle('calls', t().calls, sound.calls)}<p>${t().callNote}</p><button class="plain" data-a="lang">${t().other}</button></div></div>`;
+}
+function over() { const el = $('over'), h = panel === 'settings' && screen() !== 'table' ? settings() : panel === 'list' && screen() === 'lobby' ? list() : ''; el.hidden = !h; if (el.dataset.h !== h) { el.dataset.h = h; const y = el.querySelector('.body')?.scrollTop || 0; el.innerHTML = h; if (y && h) el.querySelector('.body').scrollTop = y; } }
 const initial = n => { const c = [...n]; return /[\u3400-\u9fff]/.test(c.at(-1)) ? c.at(-1) : (c[0] || '?').toUpperCase(); }; // 阿何 and 阿傑 differ in the last character
 const qrs = {}; function qr(link) { if (!qrs[link]) { const q = qrcode(0, 'M'); q.addData(link); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; qrs[link] = `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR"><path d="${d}" fill="#17321f" shape-rendering="crispEdges"/></svg>`; } return qrs[link]; }
-const link = () => `${location.origin}/#${R.code}`;
+const tail = () => R.rec && fam.key ? '.' + fam.key : '', link = () => `${location.origin}/#${R.code}${tail()}`;
 function lobby() {
   const host = isHost(), n = R.seats.filter(Boolean).length, gone = R.seats.findIndex(p => p && !p.here), bots = R.seats.some(p => p?.bot), dis = host ? '' : 'disabled';
   const seg = (k, l, opts) => `<div class="seg"><span>${l}</span><div role="group" aria-label="${l}">${opts.map(([val, txt]) => `<button data-set="${k}" data-val="${val}" aria-pressed="${R.set[k] === val}" ${dis}>${txt}</button>`).join('')}</div></div>`;
   const seat = d => { const p = (R.me + d) % 4, s = R.seats[p], pos = ['', t().right, t().across, t().left][d]; return `<div class="seat s${d}"><button data-sit="${p}" class="${s ? '' : 'gone'} ${s && !s.here ? 'dim' : ''}" style="--c:${COL[p]}" ${d ? '' : 'disabled'}><b class="wind">${s ? esc(initial(who(p))) : '？'}</b><span><strong>${esc(who(p))}</strong><small>${s && !s.here ? t().away : p === R.host && s ? t().host : pos}</small></span></button>${host && s && d ? `<button class="x" data-kick="${p}" aria-label="${esc(t().remove(who(p)))}">×</button>` : ''}</div>`; };
   const h = `<div class="lob"><section class="inv"><button class="back" data-a="quit">${t().back}</button><button class="lang" data-a="lang">${t().other}</button><h1>${n < 4 ? ['', '一缺三', '二缺二', '三缺一'][n] : '四腳齊'}</h1><div class="qr">${qr(link())}</div><p>${t().scan}</p><div class="code" aria-label="${t().code} ${R.code}">${[...R.code].map(c => `<b>${c}</b>`).join('')}</div><button class="share" data-a="share">${t().share}</button></section>
-    <section class="tab"><h2>${t().seats}</h2><div class="round">${seat(2)}${seat(3)}<div class="mat">${'<i class="t"></i>'.replace('></i>', `>${face(18)}</i>`)}</div>${seat(1)}${seat(0)}</div><p class="sm">${t().seatHint}</p>
+    <section class="tab"><h2>${t().seats}</h2><div class="round">${seat(2)}${seat(3)}<div class="mat">${'<i class="t"></i>'.replace('></i>', `>${face(18)}</i>`)}</div>${seat(1)}${seat(0)}</div><p class="sm">${t().seatHint}</p>${R.rec ? `<p class="rec">${t().recorded}${R.seats.some(s => s?.coach) ? `<br>${t().coachOn(esc(R.seats.map((s, i) => s?.coach ? who(i) : '').filter(Boolean).join(t().and)))}` : ''}</p>` : ''}
     ${host && n < 4 ? `<button class="link" data-a="fill">${t().fill}</button>` : host && bots ? `<button class="link" data-a="unfill">${t().unfill}</button>` : ''}
     <button class="go big" data-a="start" ${host && n === 4 && gone < 0 ? '' : 'disabled'}>${n < 4 ? t().wait(4 - n) : gone >= 0 ? t().waitBack(esc(who(gone))) : host ? t().start : t().waitHost}</button>
     <h2>${t().rules}${host ? '' : `<small>${t().hostSets}</small>`}</h2>${seg('cap', t().cap, CAPS.map(c => [c, `${c} ${t().faan}`]))}${seg('flowers', t().flowers, [[true, t().yes], [false, t().no]])}${seg('bao', t().bao, [[true, t().on], [false, t().off]])}${seg('rounds', t().length, [[1, t().r1], [4, t().r4]])}${seg('clock', t().clock, [[0, t().c0], [20, t().c20]])}
-    <div class="foot"><p class="sm">${t().min3}</p><button class="link" data-a="list">${t().list}</button></div>${toggle('calls', t().callsHere, sound.calls)}<p class="sm">${t().callNote}</p></section></div>${panel === 'list' ? `<div class="over">${list()}</div>` : ''}`;
-  if (h !== lobbyKey) { lobbyKey = h; $('front').innerHTML = h; }
+    <div class="foot"><p class="sm">${t().min3}</p><button class="link" data-a="settings">${t().settings}</button><button class="link" data-a="list">${t().list}</button></div>${toggle('calls', t().callsHere, sound.calls)}<p class="sm">${t().callNote}</p></section></div>`;
+  if (h !== lobbyKey) { lobbyKey = h; $('front').innerHTML = h; } over();
 }
 
 /* ---------- the line to the room ---------- */
-function connect(code, { create = false, take = null } = {}) {
-  if (!name.trim()) { said = { k: 'needName' }; draw(); $('name').focus(); return; }
+function connect(code, { create = false, take = null, move = false } = {}) {
+  if (!myName()) { said = { k: guest() ? 'needName' : 'needWho' }; draw(); if (guest()) $('name').focus(); return; }
   net?.close(); busy = true; said = null; online = true; R = null; seenEv = null; lobbyKey = ''; draw();
-  net = new Net(code, { create, take, name: () => name.trim() }, { message: heard, line(ok) { if (ok === online) return; online = ok; offAt = Date.now(); if (!ok) setTimeout(() => R && draw(), 950); if (R) draw(); } });
+  net = new Net(code, { create, take, move, who: () => ({ name: myName(), ...(fam.key ? { family: fam.key, ...(guest() ? {} : { member: me0, coach: !!member()?.coach }) } : {}) }) }, { message: heard, line(ok) { if (ok === online) return; online = ok; offAt = Date.now(); if (!ok) setTimeout(() => R && draw(), 950); if (R) draw(); } });
 }
 function openTable() { connect(Array.from(crypto.getRandomValues(new Uint8Array(4)), b => LETTERS[b % LETTERS.length]).join(''), { create: 'new' }); }
 function home0(why) { net?.close(); net = null; R = null; busy = false; panel = null; pick = choose = null; sent = -1; said = why || null; lobbyKey = ''; cache.clear(); draw(); }
@@ -152,12 +179,13 @@ function heard(m) {
   if (m.k === 'none') { const code = net.code; if (net.resume) { invite = ''; history.replaceState(null, '', location.pathname); return home0({ k: 'gone' }); } return home0({ k: 'none', code }); }
   if (m.k === 'taken') return openTable();
   if (m.k === 'full') { invite = invite || net.code; return home0(m.lost.length ? { k: 'full', lost: m.lost, code: net.code } : { k: 'full' }); }
+  if (m.k === 'dup') { invite = invite || (net.create === 'new' ? '' : net.code); return home0({ ...m, code: net.code }); }
   if (m.k === 'kicked' || m.k === 'moved') { if (m.k === 'kicked') { store.set('last', ''); invite = ''; history.replaceState(null, '', location.pathname); } return home0(m); }
   if (m.k === 'old') { let tried = false; try { tried = sessionStorage.getItem('hjw-old') === String(VERSION); sessionStorage.setItem('hjw-old', VERSION); } catch {} if (!tried) return location.reload(); return home0({ k: 'old' }); }
   if (m.k !== 'room') return;
   const first = !R, was = R; R = m; busy = false; invite = '';
-  if (first) { store.set('last', m.code); history.replaceState(null, '', '#' + m.code); if (!sound.chosen) sound.calls = isHost(); fit(); }
-  if (m.phase === 'lobby') { panel = panel === 'list' ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
+  if (first) { store.set('last', m.code); history.replaceState(null, '', '#' + m.code + tail()); if (!sound.chosen) sound.calls = isHost(); fit(); }
+  if (m.phase === 'lobby') { panel = panel === 'list' || panel === 'settings' ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
   const v = m.v; if (was && was.phase === 'lobby') { panel = null; cache.clear(); fit(); if (L.turned) { $('turn').hidden = false; setTimeout(() => { $('turn').hidden = true; }, 2200); } }
   if (v.q !== asked.q) { asked = { q: v.q, at: Date.now() }; slow = false; choose = null; if (sent !== v.q) sent = -1; } else if (sent === v.q && v.ask) sent = -1;
   if (pick !== null && !(v.seats[m.me].hand || []).includes(pick)) pick = null;
@@ -187,6 +215,7 @@ const twice = (k, f) => () => { if (sure === k) { sure = ''; f(); } else { sure 
 function quit() { net?.send({ k: 'leave' }); net?.close(); store.set('last', ''); invite = ''; history.replaceState(null, '', location.pathname); home0(); }
 const DO = {
   open: openTable, cancel: () => home0(), reload: () => location.reload(), quit, leave: twice('leave', quit), lang() { lang = lang === 'zh' ? 'en' : 'zh'; store.set('lang', lang); cache.clear(); lobbyKey = ''; draw(); },
+  settings() { panel = 'settings'; coachErr = false; draw(); loadSize(); loadFamily(); }, coach() { coachErr = false; setCoach(!member().coach); }, moveHere() { connect(said.code, { move: true }); },
   joinLink() { connect(invite, { create: true }); }, join() { const c = $('code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) { said = { k: 'needCode' }; draw(); return $('code').focus(); } connect(c); },
   start() { net.send({ k: 'start' }); }, fill() { net.send({ k: 'fill', on: true }); }, unfill() { net.send({ k: 'fill', on: false }); },
   async share() { const b = document.querySelector('.share'); try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: document.title, text: t().shareText, url: link() }); await navigator.clipboard.writeText(link()); } catch (e) { if (e?.name === 'AbortError') return; b.textContent = link(); return; } b.textContent = t().copied; setTimeout(() => { if (b.isConnected) b.textContent = t().share; }, 1800); },
@@ -203,6 +232,7 @@ document.addEventListener('click', e => {
   if (d.opt) return mine(choose[+d.opt].a);
   if (d.set) return net.send({ k: 'set', set: { ...R.set, [d.set]: d.val === 'true' ? true : d.val === 'false' ? false : +d.val } });
   if (d.sit) return net.send({ k: 'sit', seat: +d.sit }); if (d.kick) return net.send({ k: 'kick', seat: +d.kick });
+  if (d.member) { me0 = +d.member; store.set('member', me0); if (['needWho', 'needName', 'dup'].includes(said?.k)) said = null; draw(); if (me0 < 0) $('name').focus(); return; }
   if (d.take) return connect(said.code, { take: +d.take });
   DO[d.a]?.();
 });
@@ -210,8 +240,9 @@ $('name').addEventListener('input', e => { name = [...e.target.value].slice(0, 1
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); invite ? DO.joinLink() : DO.open(); } });
 $('code').addEventListener('input', e => { const p = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); if (p !== e.target.value) e.target.value = p; });
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); DO.join(); } });
-addEventListener('hashchange', () => { const c = /^#[A-Za-z]{4}$/.test(location.hash) ? location.hash.slice(1).toUpperCase() : ''; if (c && c !== R?.code) { invite = c; home0(); } });
+addEventListener('hashchange', () => { const l = readLink(); if (l.family && l.family !== fam.key) { useFamily(l.family); loadFamily(); } if (l.table && l.table !== R?.code) { invite = l.table; home0(); } else if (!R) draw(); });
 
 fit(); draw(); window.__up = true; try { sessionStorage.removeItem('hjw-retry'); } catch {}
-if (invite && invite === store.get('last') && name.trim()) { connect(invite); net.resume = true; } // a reload goes straight back to the table
-if (/[?&]test=1/.test(location.search)) window.__t = { get R() { return R; }, get L() { return L; }, get net() { return net; }, get panel() { return panel; }, act: mine, heard };
+loadFamily(); if (/^#f\./.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+if (invite && invite === store.get('last') && myName()) { connect(invite); net.resume = true; } // a reload goes straight back to the table
+if (/[?&]test=1/.test(location.search)) window.__t = { get R() { return R; }, get L() { return L; }, get net() { return net; }, get panel() { return panel; }, act: mine, heard, get fam() { return fam; } };

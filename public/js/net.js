@@ -1,12 +1,12 @@
 // The line to the table: joining, staying connected, and coming back to the same seat after a drop.
-export const VERSION = 1;
+export const VERSION = 2;
 const box = (s, k, v) => { try { if (v === undefined) return s().getItem(k); s().setItem(k, v); } catch { return null; } }, ses = () => sessionStorage, loc = () => localStorage;
 const make = () => { const a = crypto.getRandomValues(new Uint8Array(18)); return btoa(String.fromCharCode(...a)).replace(/[+/]/g, '-'); };
 let mem = null; // for a phone that refuses storage
 function token() { const s = box(ses, 'hjw-token') || mem; if (s) return { token: s, fresh: false }; const l = box(loc, 'hjw-token'); if (l) return { token: l, fresh: true }; const n = make(); box(loc, 'hjw-token', n); box(ses, 'hjw-token', n); mem = n; return { token: n, fresh: false }; }
 export class Net {
   // on = {message(m), line(ok)}. create: 'new' for a new table, true to reopen a shared link, false for a code someone typed.
-  constructor(code, { create = false, take = null, name }, on) { Object.assign(this, { code, create, take, name, on, joined: false, closed: false, tries: 0 }); this.open(); this.seen = () => this.visible(); document.addEventListener('visibilitychange', this.seen); addEventListener('pageshow', this.seen); addEventListener('online', this.seen); }
+  constructor(code, { create = false, take = null, move = false, who }, on) { Object.assign(this, { code, create, take, move, who, on, joined: false, closed: false, tries: 0 }); this.open(); this.seen = () => this.visible(); document.addEventListener('visibilitychange', this.seen); addEventListener('pageshow', this.seen); addEventListener('online', this.seen); }
   open() {
     if (this.closed) return; clearTimeout(this.retry); clearInterval(this.beat); let ws; const old = this.ws; this.ws = null; try { old?.close(); } catch {}
     try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${this.code}`); } catch { return this.again(); }
@@ -14,12 +14,12 @@ export class Net {
     ws.onopen = () => { if (ws !== this.ws) return; this.heard = Date.now(); this.join(); this.beat = setInterval(() => this.check(), 5000); };
     ws.onmessage = e => { if (ws !== this.ws) return; this.heard = Date.now(); if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.k === 'token') { const n = make(); mem = n; box(ses, 'hjw-token', n); return this.join(); }
-      if (m.k === 'room') { if (!this.joined) { this.joined = true; const t = token(); mem = t.token; box(ses, 'hjw-token', t.token); this.create = true; this.take = null; } this.tries = 0; this.on.line(true); }
+      if (m.k === 'room') { if (!this.joined) { this.joined = true; const t = token(); mem = t.token; box(ses, 'hjw-token', t.token); this.create = true; this.take = null; this.move = false; } this.tries = 0; this.on.line(true); }
       this.on.message(m); };
     ws.onclose = () => { if (ws === this.ws) this.again(); };
     setTimeout(() => { if (ws === this.ws && ws.readyState === 0) { try { ws.close(); } catch {} this.again(); } }, 8000);
   }
-  join() { this.send({ k: 'join', v: VERSION, ...token(), name: this.name(), create: this.create, ...(this.take === null ? {} : { take: this.take }) }); }
+  join() { this.send({ k: 'join', v: VERSION, ...token(), ...this.who(), create: this.create, ...(this.take === null ? {} : { take: this.take }), ...(this.move ? { move: true } : {}) }); }
   check(limit = 14000) { if (Date.now() - this.heard > limit) return this.open(); try { this.ws?.send('ping'); } catch {} }
   again() { if (this.closed) return; this.ws = null; clearInterval(this.beat); this.on.line(false); clearTimeout(this.retry); this.retry = setTimeout(() => this.open(), Math.min(5000, 400 * 1.7 ** this.tries++)); }
   // Leaving the app on a phone stops its page, so say so at once. On a computer another window is not "away".

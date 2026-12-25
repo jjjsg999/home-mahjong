@@ -5,6 +5,7 @@ Traditional Chinese by default, English as an option. Live at https://home-mahjo
 
 - Rules as built: [docs/RULES.md](docs/RULES.md)
 - What to try on real phones: [docs/PLAYTEST.md](docs/PLAYTEST.md)
+- What comes next: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Working notes: [CLAUDE.md](CLAUDE.md)
 
 Every push to `main` is published by Cloudflare. The game is one Worker: it serves `public/` and keeps one Durable Object for each table.
@@ -12,6 +13,7 @@ Every push to `main` is published by Cloudflare. The game is one Worker: it serv
     npm install
     npm run dev        # http://localhost:8787
     npm test           # the rules and the room
+    python3 tests/browser/devices.py # every screen at phone, tablet and laptop sizes (needs npm run dev)
     python3 tests/browser/match.py   # a whole match by four phones, with reloads, drops and server restarts
 
 Tile characters: LXGW WenKai TC. Other lettering: Hanken Grotesk, Rozha One. All under the SIL Open Font License 1.1. QR codes: qrcode-generator (MIT). Everything else, including the tiles and the sounds, was made for this game.

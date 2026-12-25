@@ -10,3 +10,5 @@ These cannot be proven by the tests:
 6. **Drops:** lock a phone for ten seconds, answer a call, switch to WhatsApp, walk out of Wi-Fi range. The table should stop, then carry on.
 7. **Seats:** do the seats on screen match who sits where?
 8. **Playing apart:** Singapore and Hong Kong at one table.
+9. **Names:** does everyone find and tap their own name? Try changing from a phone to a tablet in the middle of a hand.
+10. **教練紀錄:** whoever wants coaching later must turn it on in 個人設定 before playing. Moves cannot be added afterwards.

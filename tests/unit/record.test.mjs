@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { Room, GRACE, VERSION } from '../../src/room.js';
+import { Family } from '../../src/family.js';
+import { replay } from '../../src/record.js';
+import { options, view } from '../../src/table.js';
+import { standIn } from '../../src/standin.js';
+
+// Cloudflare's sql.exec, made from Node's SQLite
+const store = () => { const db = new DatabaseSync(':memory:'), one = q => Object.values(db.prepare(q).get())[0]; return { get databaseSize() { return one('PRAGMA page_count') * one('PRAGMA page_size'); }, exec(q, ...a) { const s = db.prepare(q), rows = /^\s*SELECT/i.test(q) ? s.all(...a) : (s.run(...a), []); return { toArray: () => rows.map(r => ({ ...r })) }; } }; };
+const FAM = 'testfamily01', NAMES = ['芳姨', '阿傑', '波叔', '玲姐'];
+class World {
+  constructor(seed = 1) { this.now = 5000; this.seed = seed; this.got = {}; this.sent = []; this.room = new Room({ code: 'TEST', now: this.now, random: () => (this.seed = this.seed * 16807 % 2147483647) / 2147483647, send: (c, m) => { this.sent.push(JSON.stringify(m)); if (m.k === 'room') this.got[c] = m; else this.last = { c, ...m }; } }); }
+  say(c, m) { this.room.message(c, JSON.stringify(m), this.now); }
+  join(c, i, more = {}) { this.say(c, { k: 'join', v: VERSION, token: `token-${c}${c}${c}${c}`, name: NAMES[i], family: FAM, member: i + 1, coach: true, ...more }); }
+  pass(ms) { const end = this.now + ms; for (;;) { const at = this.room.wakeAt; if (at === null || at > end) break; this.now = Math.max(this.now, at); this.room.tick(this.now); } this.now = end; }
+  four(set = {}) { [...'abcd'].forEach((c, i) => this.join(c, i, i ? {} : { create: 'new' })); this.say('a', { k: 'set', set }); this.say('a', { k: 'start' }); }
+  hand() { for (let g = 0; g < 5000 && this.room.playing && this.room.d.table.phase !== 'over'; g++) { let moved = false; for (const c of Object.keys(this.got)) { const v = this.got[c].v, a = v?.ask && standIn(v); if (a) { this.now += 1300; this.say(c, { k: 'act', q: v.q, a }); moved = true; } } this.pass(moved ? 50 : 700); } }
+  match() { while (this.room.d.phase === 'play') { this.hand(); for (const c of Object.keys(this.got)) this.say(c, { k: 'ready' }); } }
+}
+const same = (rec, set) => { const t = replay(rec, set); assert.deepEqual(t.scores, rec.after); if (rec.result.draw) return assert.ok(t.result.draw); assert.equal(t.result.winner, rec.result.winner); assert.equal(t.result.id, rec.result.id); assert.deepEqual(t.result.lines, rec.result.lines); assert.deepEqual(t.result.pay, rec.result.pay); assert.deepEqual(t.hands[t.result.winner], rec.result.hand); };
+
+test('every hand of whole matches is recorded and replays to the same result', () => {
+  let hands = 0, bytes = 0, passes = 0;
+  for (const [seed, set] of [[3, {}], [4, { flowers: true, cap: 13 }], [5, { cap: 3 }], [6, { rounds: 4 }], [7, { bao: false, flowers: true }]]) {
+    const w = new World(seed), f = new Family(store()); f.create(NAMES); w.four(set); w.match(); const out = w.room.d.out; assert.ok(f.keep(JSON.parse(JSON.stringify(out)))); f.keep(out.slice(0, 5)); // sent twice: no harm
+    const [m] = f.matches(), full = f.match(m.id); assert.equal(f.matches().length, 1); assert.equal(m.counts, true); assert.equal(m.hands, w.room.d.table.hand); assert.deepEqual(m.scores, w.room.d.table.scores); assert.deepEqual(m.seats.map(s => s.m), [1, 2, 3, 4]);
+    full.list.forEach((b, i) => { const r = b.full; assert.deepEqual(b.result, r.result); assert.deepEqual(b.after, r.after); assert.equal(r.n, i + 1); same(r, m.rules); hands++; bytes += JSON.stringify(r).length; passes += r.log.filter(e => e[1] === 'x').length; assert.ok(r.log.every(e => e[3] !== null && e[3] >= 0)); if (i) assert.deepEqual(r.before, full.list[i - 1].after); });
+  }
+  assert.ok(passes > 50, 'claims not taken are kept'); console.log('hands', hands, 'average bytes', Math.round(bytes / hands));
+});
+test('a replay can show what one player could see at each decision', () => {
+  const w = new World(8); w.four(); w.hand(); const r = w.room.d.out.find(e => e.k === 'hand').full, set = w.room.d.table.set; let n = 0;
+  replay(r, set, (t, e) => { if (!e) return; const v = view(t, e[0]); assert.ok(v.ask, 'they were being asked'); assert.ok(options(t, e[0])); for (let q = 0; q < 4; q++) if (q !== e[0]) assert.equal(v.seats[q].hand, null); n++; }); assert.equal(n, r.log.length);
+});
+test('nothing of the record or the family key ever reaches a phone', () => { const w = new World(9); w.four(); w.hand(); const all = w.sent.join(''); assert.ok(!all.includes(FAM) && !all.includes('"wall"') && !all.includes('"log"') && !all.includes('token-')); assert.equal(w.got.a.rec, true); });
+test('a table without a family is not recorded', () => { const w = new World(10); [...'abcd'].forEach((c, i) => w.join(c, i, { family: undefined, member: undefined, ...(i ? {} : { create: 'new' }) })); w.say('a', { k: 'start' }); w.hand(); assert.equal(w.room.d.out.length, 0); assert.equal(w.got.a.rec, false); });
+test('solo play and matches ended early are kept but do not count', () => {
+  const f = new Family(store()); f.create(NAMES);
+  const w = new World(11); w.join('a', 0, { create: 'new' }); w.say('a', { k: 'fill', on: true }); w.say('a', { k: 'start' }); w.match(); f.keep(w.room.d.out); let [m] = f.matches(); assert.equal(m.finished, true); assert.equal(m.people, 1); assert.equal(m.counts, false); f.match(m.id).list.forEach(b => same(b.full, m.rules));
+  const x = new World(12); x.now = 9e6; x.four(); x.hand(); for (const c of 'abcd') x.say(c, { k: 'ready' }); x.pass(3000); x.say('a', { k: 'end' }); f.keep(x.room.d.out); [m] = f.matches(); assert.equal(m.finished, false); assert.equal(m.counts, false); assert.equal(m.hands, 2); assert.equal(f.match(m.id).list[1].result, null);
+});
+test('time spent waiting for a dropped phone is not counted as thinking', () => {
+  const w = new World(13); w.four(); const c = 'abcd'[w.room.d.table.turn], other = 'abcd'[(w.room.d.table.turn + 1) % 4]; w.now += 2000; w.room.close(other, w.now); w.pass(GRACE + 10); w.pass(600000); w.join(other, 'abcd'.indexOf(other)); w.now += 1000; const v = w.got[c].v; w.say(c, { k: 'act', q: v.q, a: standIn(v) }); const ds = w.room.d.hand.log[0][3]; assert.ok(ds > 25 && ds < 80, String(ds));
+});
+test('names: one seat each, and a new phone gets its owner\'s seat back', () => {
+  const w = new World(14); w.join('a', 0, { create: 'new' }); w.join('b', 1); w.join('x', 1); assert.deepEqual([w.last.c, w.last.k, w.last.name], ['x', 'dup', '阿傑']); w.join('c', 2); w.join('d', 3); w.say('a', { k: 'start' }); w.room.close('b', w.now); w.pass(GRACE + 10); assert.equal(w.room.paused, true); w.join('n', 1); assert.equal(w.got.n.me, 1); assert.equal(w.room.paused, false);
+  const y = new World(15); y.join('a', 0, { create: 'new' }); y.join('g', 1, { member: undefined, name: '客人' }); assert.equal(y.room.d.seats[1].m, null, 'guests may still type a name');
+});
+test('a family: made once, names cleaned, wrong key finds nothing, a typed name still finds its member', () => {
+  const f = new Family(store()); assert.equal(f.names(), null); assert.equal(f.keep([{ k: 'end' }]), false); assert.equal(f.create([]), false); assert.equal(f.create([' 甲 ', '甲', '乙\u0000', '']), true); assert.deepEqual(f.names().map(n => n.name), ['甲', '乙']); assert.equal(f.create(['丙']), false);
+  f.keep([{ k: 'start', match: { id: 'x1', at: 1, set: {}, seats: [{ m: null, name: '乙', bot: 0 }, { m: 99, name: '客', bot: 0 }, { m: null, name: '', bot: 1 }, { m: null, name: '', bot: 2 }] } }]); assert.deepEqual(f.matches()[0].seats.map(s => s.m), [2, null, null, null]);
+});
+test('a game that was already running when recording arrived carries on, unrecorded', () => { const w = new World(16); w.four(); const old = JSON.parse(JSON.stringify(w.room.data())); for (const k of ['family', 'match', 'hand', 'out', 'asked', 'stopped']) delete old[k]; w.room = new Room({ data: old, now: w.now, random: Math.random, send: (c, m) => { if (m.k === 'room') w.got[c] = m; } }); [...'abcd'].forEach((c, i) => w.join(c, i, { family: undefined, member: undefined })); w.hand(); assert.equal(w.room.d.table.phase, 'over'); assert.equal(w.room.d.out.length, 0); });
+test('two tiers: by default only results are kept; one person turning coaching on keeps the moves, but only their own thinking time', () => {
+  const off = { coach: false }, w = new World(17); [...'abcd'].forEach((c, i) => w.join(c, i, { ...off, ...(i ? {} : { create: 'new' }) })); w.say('a', { k: 'start' });
+  assert.equal(w.room.d.hand.wall, undefined); assert.equal(w.room.d.hand.log, undefined, 'not even collected'); w.hand(); const [, h1] = w.room.d.out; assert.equal(h1.full, null); assert.ok(h1.basic.result && h1.basic.after && !JSON.stringify(h1).includes('wall'));
+  w.say('b', { k: 'coach', on: true }); assert.equal(w.got.a.seats[1].coach, true); assert.equal(w.got.a.seats[0].coach, false); for (const c of 'abcd') w.say(c, { k: 'ready' }); w.hand(); const h2 = w.room.d.out.at(-1); same(h2.full, w.room.d.table.set); assert.deepEqual(h2.full.coach, [1]);
+  assert.ok(h2.full.log.every(e => e[0] === 1 ? e[3] !== null : e[3] === null)); w.say('b', { k: 'coach', on: false }); for (const c of 'abcd') w.say(c, { k: 'ready' }); w.hand(); assert.equal(w.room.d.out.filter(e => e.k === 'hand').at(-1).full, null);
+});
+test('the coaching setting belongs to the person, and guests have none', () => { const f = new Family(store()); assert.equal(f.setCoach(1, true), null); f.create(NAMES); assert.ok(f.names().every(n => n.coach === false)); assert.deepEqual(f.setCoach(2, true).map(n => n.coach), [false, true, false, false]); const w = new World(18); w.join('g', 0, { create: 'new', member: undefined }); w.say('g', { k: 'coach', on: true }); assert.ok(!w.room.d.seats[0].coach); });
+test('moving to another device in the middle of a hand', () => { const w = new World(19); w.four(); w.pass(50); const hand = [...w.room.d.table.hands[1]]; w.join('t', 1); assert.equal(w.last.k, 'dup'); assert.equal(w.last.move, true); w.join('t', 1, { move: true }); assert.equal(w.got.t.me, 1); assert.deepEqual(w.got.t.v.seats[1].hand, hand); assert.equal(w.room.paused, false); assert.equal(w.last.k, 'moved'); assert.equal(w.last.c, 'b'); });

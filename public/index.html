@@ -28,8 +28,9 @@
 </svg></div>
 <div class="say"><h1>何家雀王大賽<small data-t="sub"></small></h1><p class="tag" data-t="tag"></p><p id="invite" hidden></p>
 <div id="said" role="status"></div>
+<div id="who" role="group" hidden></div>
 <div class="bt"><input id="name" maxlength="12" autocomplete="off" enterkeyhint="go"><button id="joinLink" class="go" data-a="joinLink" hidden></button><button id="openB" class="go" data-a="open" data-t="open"></button><div class="row" id="typed"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button data-a="join" data-t="join"></button></div></div>
-<button class="lang2" data-a="lang" data-t="other"></button></div>
+<div class="links"><button class="lang2" data-a="settings" data-t="settings"></button><button class="lang2" data-a="lang" data-t="other"></button></div></div>
 </main>
 <main id="front" hidden></main>
 <main id="stage" aria-label="麻雀枱">
@@ -40,6 +41,7 @@
 <div id="sheet" hidden></div>
 <div id="turn" hidden><svg viewBox="0 0 100 70" fill="none" stroke="#f6c453" stroke-width="5"><rect x="12" y="14" width="76" height="42" rx="8"/><path d="M76 30v10" stroke-linecap="round"/></svg><span data-t="turnPhone"></span></div>
 </main>
+<div id="over" class="over" hidden></div>
 <div id="net" hidden role="status"></div>
 <script>{ // Right after a publish a file can be missing for a moment. Try again by itself, a few times at most.
 let n=9;try{n=+(sessionStorage.getItem('hjw-retry')||0)}catch{}let once=false;

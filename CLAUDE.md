@@ -7,16 +7,21 @@ Hong Kong mahjong for four people on four phones. The rules are agreed in `docs/
 - `src/worker.js`: the thin Cloudflare part. It saves the room after every change, then sends, and sleeps between messages (WebSocket hibernation).
 - `public/`: the page, served as it is, with no build step. `js/app.js` draws and sends; `js/net.js` is the connection; `js/sound.js` makes the pool-ball sound in code; every word is in `js/text.js` in both languages.
 - **Only `view(table, seat)` may leave the server.** It hides the wall and the other hands.
+- `src/record.js`: what is kept of a hand, in two tiers, and `replay()`. `src/family.js`: one family's names, settings and matches in SQL. It lives in the same Durable Object class as the tables, under the name `family:<key>`, and is never cleared.
 - `src/standin.js` fills empty seats so one person can try the game. It is not meant to play well.
 
 ## Fixed
 - Traditional Chinese is the default. Every new line needs both languages. After adding Chinese shown in the Kai font (titles, buttons, tags), rebuild `public/fonts/kai.woff2` from LXGW WenKai TC Bold.
 - Own artwork only: nothing copied from other mahjong apps.
-- The repository is public: no keys, tokens or private data.
+- The repository is public: no keys, tokens or private data. **Real family names and the family link never go in here**, not in code, tests, notes or commit messages. They live only in Cloudflare.
+- Two tiers of record. Basic results are always kept. The move-by-move detail is collected only while someone at the table has turned on 教練紀錄 in their own settings; without that, no wall and no moves are stored. Thinking time is kept only for people who turned it on.
+- If a rule change means old hands would no longer replay, raise `RECORD` in `src/record.js` and keep the old way of reading them.
+- Layout must pass `python3 tests/browser/devices.py`: phones, foldables, Galaxy Tab, iPad and laptop.
 - `main` is the live game: Cloudflare publishes every push. Run the tests first. Never change the Worker's name or the migrations in `wrangler.jsonc`.
 - If messages between phone and server change shape, raise `VERSION` in both `src/room.js` and `public/js/net.js`; old pages then reload themselves.
 
 ## Later
+See `docs/ROADMAP.md`.
 - More voices for the calls (male, female, young, older): needs recorded or generated clips.
 
 ## Learned
