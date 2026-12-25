@@ -1,4 +1,5 @@
 // The line to the table: joining, staying connected, and coming back to the same seat after a drop.
+import { GROUP, roomOf } from './group.js';
 export const VERSION = 2;
 const box = (s, k, v) => { try { if (v === undefined) return s().getItem(k); s().setItem(k, v); } catch { return null; } }, ses = () => sessionStorage, loc = () => localStorage;
 const make = () => { const a = crypto.getRandomValues(new Uint8Array(18)); return btoa(String.fromCharCode(...a)).replace(/[+/]/g, '-'); };
@@ -7,9 +8,10 @@ function token() { const s = box(ses, 'hjw-token') || mem; if (s) return { token
 export class Net {
   // on = {message(m), line(ok)}. create: 'new' for a new table, true to reopen a shared link, false for a code someone typed.
   constructor(code, { create = false, take = null, move = false, who }, on) { Object.assign(this, { code, create, take, move, who, on, joined: false, closed: false, tries: 0 }); this.open(); this.seen = () => this.visible(); document.addEventListener('visibilitychange', this.seen); addEventListener('pageshow', this.seen); addEventListener('online', this.seen); }
-  open() {
-    if (this.closed) return; clearTimeout(this.retry); clearInterval(this.beat); let ws; const old = this.ws; this.ws = null; try { old?.close(); } catch {}
-    try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${this.code}`); } catch { return this.again(); }
+  async open() {
+    if (this.closed) return; if (this.code === GROUP && !this.path) { this.path = 'g/' + await roomOf(this.who().family); if (this.closed) return; }
+    clearTimeout(this.retry); clearInterval(this.beat); let ws; const old = this.ws; this.ws = null; try { old?.close(); } catch {}
+    try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${this.path || this.code}`); } catch { return this.again(); }
     this.ws = ws; this.heard = Date.now();
     ws.onopen = () => { if (ws !== this.ws) return; this.heard = Date.now(); this.join(); this.beat = setInterval(() => this.check(), 5000); };
     ws.onmessage = e => { if (ws !== this.ws) return; this.heard = Date.now(); if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch { return; }

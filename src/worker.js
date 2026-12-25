@@ -1,10 +1,11 @@
 // The Cloudflare wrapper: one Durable Object for each table code. It keeps the connections, saves the room after every change and sleeps
 // between messages. Everything about the game itself is in room.js and table.js.
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { Room } from './room.js';
 import { Family, KEY } from './family.js';
+import { GROUP, roomOf } from '../public/js/group.js';
 
-const CODE = /^\/ws\/([A-Z]{4})$/;
+const CODE = /^\/ws\/(?:([A-Z]{4})|g\/([0-9a-f]{24}))$/; // a table by its letters, or a group's own table
 const CHECK = 10_000, SILENT = 22_000;                             // look for phones that vanished without saying so
 const KEEP_LOBBY = 60 * 60_000, KEEP_GAME = 24 * 60 * 60_000;      // how long an empty table is kept
 
@@ -23,7 +24,7 @@ export class TableRoom extends DurableObject {
   }
   async fetch(req) {
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
-    this.room.d.code ||= new URL(req.url).pathname.slice(-4);
+    const at = new URL(req.url).pathname; this.room.d.code ||= at.startsWith('/ws/g/') ? GROUP : at.slice(-4);
     const { 0: client, 1: server } = new WebSocketPair(), cid = crypto.randomUUID();
     this.ctx.acceptWebSocket(server); server.serializeAttachment({ cid, seat: null, id: null, at: Date.now() }); this.lines.set(cid, server);
     return new Response(null, { status: 101, webSocket: client });
@@ -55,6 +56,8 @@ export class TableRoom extends DurableObject {
   keep(entries) { return this.book.keep(entries); }
   createFamily(names) { return this.book.create(names); }
   setCoach(id, on) { return this.book.setCoach(id, on); }
+  sync(members) { return this.book.sync(members); }
+  peek() { return this.room.peek(); }
   read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'size' ? b.size() : b.everything() : null; }
 
   async alarm() {
@@ -84,12 +87,20 @@ async function family(req, env, what, id) {
   const found = await at(key).read(what, id); return found ? say(found) : say({ error: 'none' }, 404);
 }
 
+// What J Games Library may ask, over a private line inside Cloudflare. It has no public address.
+export class Library extends WorkerEntrypoint {
+  at(name) { return this.env.TABLES.get(this.env.TABLES.idFromName(name)); }
+  async names(key) { return KEY.test(key) ? (await this.at('family:' + key).read('names'))?.names ?? null : null; }
+  async sync(key, members) { return KEY.test(key) && this.at('family:' + key).sync(members); } // keeps the names here the same as the library's
+  async table(key) { return KEY.test(key) ? this.at('group:' + await roomOf(key)).peek() : null; } // who is at the group's table now
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
     if (!m && !api) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
     if (api) return family(req, env, api[1], api[2]);
-    return env.TABLES.get(env.TABLES.idFromName(m[1])).fetch(req);
+    return env.TABLES.get(env.TABLES.idFromName(m[1] || 'group:' + m[2])).fetch(req);
   },
 };

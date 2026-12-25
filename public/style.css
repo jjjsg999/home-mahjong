@@ -51,7 +51,7 @@ h1,h2,h3,p,ul,ol{margin:0;padding:0}ul,ol{list-style:none}em{font-style:normal}[
 .tab{--s:1px}.foot{display:flex;justify-content:space-between;align-items:center;gap:12px}.foot .sm{text-align:left}
 .tab .sw{height:48px;color:#33150d;font-weight:700}.tab .sw i{background:#cdb48c}.tab .sw[aria-checked=true] i{background:#127455}
 .seg button:disabled{cursor:default;opacity:1}.tab h2{margin-top:6px}
-.links{display:flex;gap:6px;justify-content:center}
+.links{display:flex;gap:6px;justify-content:center}#home a.lang2:not([hidden]){display:grid;align-items:center;color:inherit}.inv .ours{max-width:300px;opacity:.85;margin-top:0}
 .over{position:fixed;inset:0;z-index:9;background:#083528;color:var(--ivory);--u:1;--s:1px}.over .list{max-width:900px;margin:auto}.over button{height:44px;border-radius:11px;border:0;padding:0 16px;font-weight:800}.over p{color:#d8f3e4}
 #net{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:40;background:#231405;color:var(--gold);font-weight:700;border-radius:99px;padding:10px 20px}
 @media (max-width:600px){.over .list ul{columns:1}.over .list .body{font-size:16px}.over .list table{font-size:12px}}

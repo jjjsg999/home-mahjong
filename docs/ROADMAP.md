@@ -14,6 +14,7 @@
 
 The family list has no password, by choice: whoever holds the family link can pick any name, change that person's coaching setting and read the record. Before publishing more widely:
 
+- [ ] Give each circle of friends its own group key, never the family's: the key also opens the record
 - [ ] A real sign-in, or at least a PIN for each name, and a way to replace the family link
 - [ ] Limits on how many families and tables one visitor can create
 - [ ] A way to edit names, and to download or delete one's own record

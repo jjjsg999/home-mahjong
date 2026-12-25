@@ -6,6 +6,7 @@ import { standIn } from './standin.js';
 import { beginHand, note, endHand, tiers } from './record.js';
 import { KEY } from './family.js';
 import { CAPS } from '../public/js/rules.js';
+import { GROUP } from '../public/js/group.js';
 
 export const VERSION = 2;
 export const BEAT = 620;                 // how long a thrown tile lies there before the next player draws
@@ -13,6 +14,7 @@ export const GRACE = 4000;               // a phone may vanish this long (a relo
 export const RATE = 8, BURST = 25;       // messages a second allowed from one phone
 export const NUDGE_EVERY = 2500;
 export const LINES_MAX = 12;             // open connections to one room
+export const SEAT_KEPT = 10 * 60_000, SEAT_LENT = 30_000; // at a group's own table, before a match: how long an absent person's seat is kept, and how long if the table is full
 const CLOCKS = [0, 20], ROUNDS = [1, 4], NAME_MAX = 12;
 const SETTINGS = { cap: 10, flowers: false, bao: true, rounds: 1, clock: 0 };
 const clean = t => [...String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim()].slice(0, NAME_MAX).join('');
@@ -33,6 +35,8 @@ export class Room {
   get playing() { return this.d.phase === 'play'; }
   // the table stops only while a hand is on; between hands everyone waits for "ready" anyway
   get paused() { return this.playing && this.d.table.phase !== 'over' && this.d.seats.some(p => p.lost); }
+  // For J Games Library: who is at the table right now.
+  peek() { return { phase: this.d.phase, people: this.d.seats.filter(p => p && !p.bot && p.here).map(p => ({ m: p.m ?? null, name: p.name })), seated: this.d.seats.filter(p => p && !p.bot && p.m).map(p => p.m) }; }
   seatOf(cid) { const c = this.conns.get(cid); return c ? c.seat : null; }
   cidOf(i) { for (const [cid, c] of this.conns) if (c.seat === i) return cid; return null; }
   // the host, or the first person present if the host has dropped
@@ -73,6 +77,7 @@ export class Room {
     if (m.v !== VERSION) return this.send(cid, { k: 'old' });
     if (!token || c.seat !== null) return;
     const fam = typeof m.family === 'string' && KEY.test(m.family) ? m.family : null; if (fam && !d.family && d.phase === 'lobby' && (this.empty ? m.create : m.create !== 'new')) d.family = fam;
+    if (d.code === GROUP) { if (!fam) return this.send(cid, { k: 'none' }); this.tidy(now); if (this.empty && m.create) d.family = fam; }
     const member = fam && fam === d.family && Number.isInteger(m.member) && m.member > 0 && m.member < 1000 ? m.member : null;
     let i = d.seats.findIndex(p => p && p.token === token);
     // someone from the family list: if that name dropped, this is them on another phone; if that name is here, one of the two tapped the wrong name
@@ -84,12 +89,19 @@ export class Room {
       if (this.empty && !m.create) return this.send(cid, { k: 'none' });
       if (!this.empty && m.create === 'new') return this.send(cid, { k: 'taken' });
       if (Number.isInteger(m.take) && d.seats[m.take] && !d.seats[m.take].bot && !d.seats[m.take].here && d.seats[m.take].lost) { i = m.take; d.seats[i].token = token; } // a friend's new phone takes over the seat they dropped from
+      else if (d.code === GROUP && d.phase === 'lobby' && d.seats.every(p => p && !p.bot) && (this.tidy(now, SEAT_LENT), d.seats.every(Boolean))) return this.send(cid, { k: 'full', lost: [] });
       else if (d.phase === 'lobby' && (i = [0, 1, 2, 3].find(q => !d.seats[q]) ?? d.seats.findIndex(p => p.bot)) >= 0) d.seats[i] = { id: d.nextId++, token, name, m: member, bot: 0, here: true, gone: null, lost: false };
       else return this.send(cid, { k: 'full', lost: d.seats.map((p, q) => p && !p.bot && !p.here && p.lost ? { seat: q, name: p.name } : null).filter(Boolean) });
     }
     const old = this.cidOf(i); if (old && old !== cid) { this.conns.get(old).seat = null; this.send(old, { k: 'moved' }); }
     c.seat = i; const p = d.seats[i]; if (name) p.name = name; if (d.phase === 'lobby' && fam === d.family) p.m = member; if (p.m) p.coach = !!m.coach; if (d.host === null || !d.seats.some(q => q && q.id === d.host)) d.host = p.id;
     this.back(i, now); this.changed(now);
+  }
+  // A group's own table is always the same one, so what people left behind has to clear itself: an old final score, and seats held by nobody.
+  tidy(now, kept = SEAT_KEPT) {
+    const d = this.d, away = i => d.seats[i] && !d.seats[i].bot && !d.seats[i].here && this.cidOf(i) === null;
+    if (d.phase === 'end' && d.seats.every((p, i) => !p || p.bot || away(i))) { d.phase = 'lobby'; d.table = null; d.ready = []; for (let i = 0; i < 4; i++) if (d.seats[i] && !d.seats[i].bot) this.remove(i); }
+    if (d.phase === 'lobby') for (let i = 0; i < 4; i++) if (away(i) && now - d.seats[i].gone >= kept) this.remove(i);
   }
   back(i, now) { const p = this.d.seats[i], was = this.paused; p.here = true; p.gone = null; if (p.lost) { p.lost = false; this.dirty = true; } if (was && !this.paused) this.resume(now); }
   // The phone vanished. for sure: they chose to leave, so nobody needs to wait to find out.

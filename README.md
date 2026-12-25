@@ -3,6 +3,8 @@
 Hong Kong 13-tile mahjong for four people, each on their own phone. One person opens a table, the others scan the code or open the link.
 Traditional Chinese by default, English as an option. Live at https://home-mahjong.jjjsg999.workers.dev
 
+J Games Library can send a group straight to its own table, with no code: see `CLAUDE.md`.
+
 - Rules as built: [docs/RULES.md](docs/RULES.md)
 - What to try on real phones: [docs/PLAYTEST.md](docs/PLAYTEST.md)
 - What comes next: [docs/ROADMAP.md](docs/ROADMAP.md)
