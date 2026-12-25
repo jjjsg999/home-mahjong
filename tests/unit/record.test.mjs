@@ -66,3 +66,9 @@ test("names from J Games Library: added with the same numbers, never renamed or 
   f.setCoach(2, true); f.sync([{ id: 1, name: '改名' }, { id: 2, name: '阿傑' }, { id: 3, name: ' 波叔\u202e ' }, { id: 0, name: 'x' }, { id: 4, name: '' }, null]); assert.deepEqual(f.names().map(m => [m.id, m.name, m.coach]), [[1, '芳姨', false], [2, '阿傑', true], [3, '波叔', false]]);
   const g = new Family(store()); g.create(NAMES); assert.equal(g.sync([...g.names(), { id: 5, name: '表哥' }]), true); assert.equal(g.names().at(-1).id, 5); assert.equal(g.names().length, 5);
 });
+test('a library that has gone wrong cannot spoil the family list', () => {
+  const f = new Family(store()); f.create(NAMES); f.setCoach(2, true); const before = f.names();
+  for (const junk of [null, 5, 'x', {}, [null, 1, 'x', {}], [{ id: '7', name: 'x' }, { id: 1.5, name: 'x' }, { id: 7 }, { id: -1, name: 'x' }], before.map(m => ({ id: m.id, name: 'wrong' })), before.map((m, i) => ({ id: before.at(-1 - i).id, name: m.name })), before.map(m => ({ id: m.id + 100, name: m.name }))]) f.sync(junk);
+  assert.deepEqual(f.names(), before); for (let k = 0; k < 20; k++) f.sync(Array.from({ length: 500 }, (_, i) => ({ id: 5 + k * 40 + i, name: `n${k}-${i}` })));
+  assert.equal(f.names().length, 40); assert.deepEqual(f.names().slice(0, 4), before);
+});

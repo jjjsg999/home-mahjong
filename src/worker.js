@@ -87,12 +87,13 @@ async function family(req, env, what, id) {
   const found = await at(key).read(what, id); return found ? say(found) : say({ error: 'none' }, 404);
 }
 
-// What J Games Library may ask, over a private line inside Cloudflare. It has no public address.
+const object = (env, name) => env.TABLES.get(env.TABLES.idFromName(name));
+// What J Games Library may ask, over a private line inside Cloudflare. It has no public address. Every method here can be called from
+// there, so there are only these three: two that look, and one that can add a name. Helpers stay outside the class.
 export class Library extends WorkerEntrypoint {
-  at(name) { return this.env.TABLES.get(this.env.TABLES.idFromName(name)); }
-  async names(key) { return KEY.test(key) ? (await this.at('family:' + key).read('names'))?.names ?? null : null; }
-  async sync(key, members) { return KEY.test(key) && this.at('family:' + key).sync(members); } // keeps the names here the same as the library's
-  async table(key) { return KEY.test(key) ? this.at('group:' + await roomOf(key)).peek() : null; } // who is at the group's table now
+  async names(key) { return KEY.test(key) ? (await object(this.env, 'family:' + key).read('names'))?.names ?? null : null; }
+  async sync(key, members) { return KEY.test(key) && object(this.env, 'family:' + key).sync(members); } // keeps the names here the same as the library's
+  async table(key) { return KEY.test(key) ? object(this.env, 'group:' + await roomOf(key)).peek() : null; } // who is at the group's table now
 }
 
 export default {
