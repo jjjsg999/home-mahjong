@@ -38,7 +38,7 @@ test('nothing of the record or the family key ever reaches a phone', () => { con
 test('a table without a family is not recorded', () => { const w = new World(10); [...'abcd'].forEach((c, i) => w.join(c, i, { family: undefined, member: undefined, ...(i ? {} : { create: 'new' }) })); w.say('a', { k: 'start' }); w.hand(); assert.equal(w.room.d.out.length, 0); assert.equal(w.got.a.rec, false); });
 test('solo play and matches ended early are kept but do not count', () => {
   const f = new Family(store()); f.create(NAMES);
-  const w = new World(11); w.join('a', 0, { create: 'new' }); w.say('a', { k: 'fill', on: true }); w.say('a', { k: 'start' }); w.match(); f.keep(w.room.d.out); let [m] = f.matches(); assert.equal(m.finished, true); assert.equal(m.people, 1); assert.equal(m.counts, false); f.match(m.id).list.forEach(b => same(b.full, m.rules));
+  const w = new World(11); w.join('a', 0, { create: 'new' }); w.say('a', { k: 'start' }); w.match(); f.keep(w.room.d.out); let [m] = f.matches(); assert.equal(m.finished, true); assert.equal(m.people, 1); assert.equal(m.counts, false); f.match(m.id).list.forEach(b => same(b.full, m.rules));
   const x = new World(12); x.now = 9e6; x.four(); x.hand(); for (const c of 'abcd') x.say(c, { k: 'ready' }); x.pass(3000); x.say('a', { k: 'end' }); f.keep(x.room.d.out); [m] = f.matches(); assert.equal(m.finished, false); assert.equal(m.counts, false); assert.equal(m.hands, 2); assert.equal(f.match(m.id).list[1].result, null);
 });
 test('time spent waiting for a dropped phone is not counted as thinking', () => {
@@ -71,4 +71,13 @@ test('a library that has gone wrong cannot spoil the family list', () => {
   for (const junk of [null, 5, 'x', {}, [null, 1, 'x', {}], [{ id: '7', name: 'x' }, { id: 1.5, name: 'x' }, { id: 7 }, { id: -1, name: 'x' }], before.map(m => ({ id: m.id, name: 'wrong' })), before.map((m, i) => ({ id: before.at(-1 - i).id, name: m.name })), before.map(m => ({ id: m.id + 100, name: m.name }))]) f.sync(junk);
   assert.deepEqual(f.names(), before); for (let k = 0; k < 20; k++) f.sync(Array.from({ length: 500 }, (_, i) => ({ id: 5 + k * 40 + i, name: `n${k}-${i}` })));
   assert.equal(f.names().length, 40); assert.deepEqual(f.names().slice(0, 4), before);
+});
+test('who took part, their points and places are kept with the match, for people who came and went too', () => {
+  const f = new Family(store()); f.create(NAMES); const w = new World(16); w.join('a', 0, { create: 'new' }); w.join('b', 1); w.say('a', { k: 'start' }); w.hand(); for (const c of 'ab') w.say(c, { k: 'ready' }); w.say('b', { k: 'leave' }); w.join('c', 2, { sit: 2 }); w.match(); f.keep(w.room.d.out); f.keep(w.room.d.out);
+  const [m] = f.matches(), pts = w.room.results(true); assert.equal(m.people, 3); assert.equal(m.counts, true); assert.deepEqual(m.results.map(p => [p.m, p.pts, p.stayed, p.place]), pts.map(p => [p.m, p.pts, p.stayed, p.place])); assert.deepEqual(m.results.map(p => p.name), NAMES.slice(0, 3)); assert.equal(m.results[1].stayed, false); assert.equal(m.results[1].place, null, 'one hand is not half the match'); assert.deepEqual(m.results.filter(p => p.place).map(p => p.place).sort(), [1, 2]);
+  const l = f.match(m.id).list; assert.deepEqual(l[0].who, [0, 1, -1, -1]); assert.deepEqual(l.at(-1).who, [0, -1, 2, -1]); assert.ok(l.every(h => h.cpu[3] > 0 || h.result));
+});
+test('matches from before computers could fill in still show how everyone did', () => {
+  const f = new Family(store()); f.create(NAMES); f.sql.exec('DROP TABLE result'); f.sql.exec('INSERT INTO match (id, at, ended, finished, people, seats, rules, scores) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'old1', 1, 2, 1, 4, JSON.stringify(NAMES.map((name, i) => ({ m: i + 1, name, bot: 0 }))), JSON.stringify({ start: 2000 }), JSON.stringify([2100, 1900, 2100, 1900]));
+  const [m] = f.matches(); assert.equal(m.counts, true); assert.deepEqual(m.results.map(p => [p.m, p.pts, p.place]), [[1, 100, 1], [2, -100, 3], [3, 100, 1], [4, -100, 3]]);
 });

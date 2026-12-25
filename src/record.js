@@ -8,10 +8,12 @@ const CODE = { throw: 't', win: 'w', kong: 'k', pong: 'p', chow: 'c', pass: 'x' 
 
 // coach: the seats that have coaching on. With none, no wall and no moves are collected at all.
 export const beginHand = (t, now, coach = []) => ({ v: RECORD, n: t.hand, at: now, dealer: t.dealer, first: t.first, round: t.round, again: t.again, before: [...t.scores], ...(coach.length ? { coach, wall: [...t.wall], log: [] } : {}), result: null });
-// One decision: [seat, what, which tile or kind, tenths of a second taken, 1 if the clock decided].
+// One decision: [seat, what, which tile or kind, tenths of a second taken, 1 if the clock decided or 2 if a computer did].
 // The time is null if unknown, and for anyone who has not turned coaching on.
 // Passing is kept too, because a claim not taken is a decision.
-export function note(rec, seat, a, ms, byClock) { if (!rec.log) return; if (!rec.coach.includes(seat)) ms = null; const e = [seat, CODE[a.t], a.t === 'throw' ? a.id : a.t === 'kong' ? a.k ?? null : a.t === 'chow' ? [...a.pair] : null, ms === null ? null : Math.max(0, Math.round(ms / 100))]; if (byClock) e.push(1); rec.log.push(e); }
+export function note(rec, seat, a, ms, how) { if (!rec.log) return; if (!rec.coach.includes(seat)) ms = null; const e = [seat, CODE[a.t], a.t === 'throw' ? a.id : a.t === 'kong' ? a.k ?? null : a.t === 'chow' ? [...a.pair] : null, ms === null ? null : Math.max(0, Math.round(ms / 100))]; if (how) e.push(+how); rec.log.push(e); }
+// The room adds two things to every hand: who, for each seat the number of the person in it (their place in the match's results, -1 for a
+// computer), and cpu, how many of the seat's decisions a computer made.
 export function endHand(rec, t, now) {
   const r = t.result; rec.ms = now - rec.at; rec.after = [...t.scores];
   rec.result = r && (r.draw ? { draw: true } : { winner: r.winner, self: r.self, rob: !!r.rob, from: r.from, id: r.id, raw: r.raw, faan: r.faan, limit: r.limit, lines: r.lines, pay: r.pay, liable: r.liable, why: r.why,
