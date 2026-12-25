@@ -11,4 +11,6 @@ These cannot be proven by the tests:
 7. **Seats:** do the seats on screen match who sits where?
 8. **Playing apart:** Singapore and Hong Kong at one table.
 9. **Names:** does everyone find and tap their own name? Try changing from a phone to a tablet in the middle of a hand.
-10. **教練紀錄:** whoever wants coaching later must turn it on in 個人設定 before playing. Moves cannot be added afterwards.
+10. **A friend at the family table:** scan the QR code with a phone that has never had the family link. It should ask for a name, and show no family names.
+11. **A long break:** a match waits up to an hour with every phone locked. After that it is closed and does not count.
+12. **教練紀錄:** whoever wants coaching later must turn it on in 個人設定 before playing. Moves cannot be added afterwards.

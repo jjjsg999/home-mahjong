@@ -8,26 +8,29 @@ import { KEY } from './family.js';
 import { CAPS } from '../public/js/rules.js';
 import { GROUP } from '../public/js/group.js';
 
-export const VERSION = 2;
+export const VERSION = 3;
 export const BEAT = 620;                 // how long a thrown tile lies there before the next player draws
 export const GRACE = 4000;               // a phone may vanish this long (a reload, a lift) before the table stops for it
 export const RATE = 8, BURST = 25;       // messages a second allowed from one phone
 export const NUDGE_EVERY = 2500;
 export const LINES_MAX = 12;             // open connections to one room
 export const SEAT_KEPT = 10 * 60_000, SEAT_LENT = 30_000; // at a group's own table, before a match: how long an absent person's seat is kept, and how long if the table is full
+export const RELEASE = 60 * 60_000;       // everyone offline this long: they have all gone home, and the table is let go
 const CLOCKS = [0, 20], ROUNDS = [1, 4], NAME_MAX = 12;
 const SETTINGS = { cap: 10, flowers: false, bao: true, rounds: 1, clock: 0 };
 const clean = t => [...String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim()].slice(0, NAME_MAX).join('');
 
 export class Room {
-  constructor({ send, data = null, code = '', random = Math.random, now = 0, pace = 1 }) { // pace: tests run the short waits faster
-    this.pace = pace; this.send = send; this.random = random; this.conns = new Map(); // cid -> {seat, tokens, at}
+  constructor({ send, data = null, code = '', random = Math.random, now = 0, pace = 1, keep = RELEASE }) { // pace and keep: tests run the waits faster
+    this.pace = pace; this.keep = keep; this.send = send; this.random = random; this.conns = new Map(); // cid -> {seat, tokens, at}
     this.d = data || { code, seats: [null, null, null, null], set: { ...SETTINGS }, host: null, phase: 'lobby', table: null, ready: [], nextId: 1, bot: 0 };
     // family: whose record this table's matches go to. match and hand: what is being recorded. out: entries still to be delivered there.
     this.d.family ??= null; this.d.match ??= null; this.d.hand ??= null; this.d.out ??= []; this.d.asked ??= { q: -1, at: null };
+    // at a group's own table. room: its address. pass: lets a friend in by the QR code for as long as this sitting lasts, without the group's key.
+    this.d.room ??= ''; this.d.pass ??= null;
     this.beatAt = null; this.botAt = null; this.clockAt = null; this.clockQ = -1; this.nudgedAt = 0; this.dirty = false;
-    // after a restart every phone has to connect again, so nobody is here yet
-    for (const p of this.d.seats) if (p) p.here = !!p.bot, p.gone = p.bot ? null : now;
+    // after a restart every phone has to connect again, so nobody is here yet. Whoever was already gone has been gone since then
+    for (const p of this.d.seats) if (p) { p.gone = p.bot ? null : !p.here && p.gone ? p.gone : now; p.here = !!p.bot; }
     this.plan(now);
   }
   data() { return this.d; }
@@ -42,13 +45,14 @@ export class Room {
   // the host, or the first person present if the host has dropped
   get hostSeat() { const s = this.d.seats, h = s.findIndex(p => p && p.id === this.d.host); if (h >= 0 && (s[h].here || !s[h].lost)) return h; const o = s.map((p, i) => [p, i]).filter(([p]) => p && !p.bot && p.here).sort((a, b) => a[0].id - b[0].id)[0]; return o ? o[1] : h; }
 
-  message(cid, raw, now) {
+  // proven: at a group's own table, that the key this phone sent really is the group's
+  message(cid, raw, now, proven = false) {
     if (typeof raw !== 'string' || raw.length > 600) return;
     let c = this.conns.get(cid); if (!c) { if (this.conns.size >= LINES_MAX) return this.send(cid, { k: 'full', lost: [] }); this.conns.set(cid, c = { seat: null, tokens: BURST, at: now }); }
     c.tokens = Math.min(BURST, c.tokens + Math.max(0, now - c.at) / 1000 * RATE); c.at = now; if (c.tokens < 1) return; c.tokens--;
     let m; try { m = JSON.parse(raw); } catch { return; } if (!m || typeof m !== 'object') return;
     this.tick(now);
-    if (m.k === 'join') return this.join(cid, c, m, now);
+    if (m.k === 'join') return this.join(cid, c, m, now, proven);
     const i = c.seat; if (i === null) return; const p = this.d.seats[i], d = this.d; if (!p) return;
     if (m.k === 'away') return this.gone(i, now, false);
     if (!p.here) this.back(i, now);
@@ -72,12 +76,16 @@ export class Room {
       d.hand = null; d.match = d.family ? { id: Array.from({ length: 12 }, () => Math.floor(this.random() * 36).toString(36)).join(''), at: now, set: d.table.set, seats: d.seats.map(q => ({ m: q.m ?? null, name: q.name, bot: q.bot })) } : null; if (d.match) this.post({ k: 'start', match: d.match }); this.changed(now); }
   }
 
-  join(cid, c, m, now) {
-    const d = this.d, name = clean(m.name), token = typeof m.token === 'string' && /^[\w-]{8,64}$/.test(m.token) ? m.token : null;
+  join(cid, c, m, now, proven) {
+    const d = this.d, own = d.code === GROUP, name = clean(m.name), token = typeof m.token === 'string' && /^[\w-]{8,64}$/.test(m.token) ? m.token : null;
     if (m.v !== VERSION) return this.send(cid, { k: 'old' });
     if (!token || c.seat !== null) return;
-    const fam = typeof m.family === 'string' && KEY.test(m.family) ? m.family : null; if (fam && !d.family && d.phase === 'lobby' && (this.empty ? m.create : m.create !== 'new')) d.family = fam;
-    if (d.code === GROUP) { if (!fam) return this.send(cid, { k: 'none' }); this.tidy(now); if (this.empty && m.create) d.family = fam; }
+    const fam = typeof m.family === 'string' && KEY.test(m.family) && (!own || proven) ? m.family : null; if (fam && !d.family && d.phase === 'lobby' && (this.empty ? m.create : m.create !== 'new')) d.family = fam;
+    if (own) { // the group's people always, and a friend with this sitting's pass while the table is open
+      const pass = () => d.pass && m.pass === d.pass; if (!fam && !pass() && !d.seats.some(p => p && p.token === token)) return this.send(cid, { k: 'none' });
+      this.tidy(now, SEAT_KEPT, p => p.token === token || (fam && p.m && p.m === m.member)); if (!fam && this.empty) return this.send(cid, { k: 'none' });
+      if (fam) { if (this.empty && m.create) d.family = fam; if (!this.empty || m.create) d.pass ??= Array.from({ length: 8 }, () => Math.floor(this.random() * 36).toString(36)).join(''); }
+    }
     const member = fam && fam === d.family && Number.isInteger(m.member) && m.member > 0 && m.member < 1000 ? m.member : null;
     let i = d.seats.findIndex(p => p && p.token === token);
     // someone from the family list: if that name dropped, this is them on another phone; if that name is here, one of the two tapped the wrong name
@@ -86,6 +94,7 @@ export class Room {
       d.seats[i].token = token; }
     if (i >= 0 && m.fresh && this.cidOf(i) && d.seats[i].here) return this.send(cid, { k: 'token' }); // another window of the same phone is already sitting here
     if (i < 0) {
+      if (m.late) return this.send(cid, { k: 'none' }); // away for more than an hour, and the seat has gone: home, not into whatever is here now
       if (this.empty && !m.create) return this.send(cid, { k: 'none' });
       if (!this.empty && m.create === 'new') return this.send(cid, { k: 'taken' });
       if (Number.isInteger(m.take) && d.seats[m.take] && !d.seats[m.take].bot && !d.seats[m.take].here && d.seats[m.take].lost) { i = m.take; d.seats[i].token = token; } // a friend's new phone takes over the seat they dropped from
@@ -98,19 +107,30 @@ export class Room {
     this.back(i, now); this.changed(now);
   }
   // A group's own table is always the same one, so what people left behind has to clear itself: an old final score, and seats held by nobody.
-  tidy(now, kept = SEAT_KEPT) {
+  // A match with only one real person in it gives way too, once that person has left it. mine(p): whoever is coming in now is p.
+  tidy(now, kept = SEAT_KEPT, mine = () => false) {
     const d = this.d, away = i => d.seats[i] && !d.seats[i].bot && !d.seats[i].here && this.cidOf(i) === null;
+    const real = [0, 1, 2, 3].filter(i => d.seats[i] && !d.seats[i].bot), one = d.seats[real[0]];
+    if (this.playing && real.length === 1 && away(real[0]) && !mine(one) && (one.quit || now - one.gone >= SEAT_LENT)) this.clear(now);
     if (d.phase === 'end' && d.seats.every((p, i) => !p || p.bot || away(i))) { d.phase = 'lobby'; d.table = null; d.ready = []; for (let i = 0; i < 4; i++) if (d.seats[i] && !d.seats[i].bot) this.remove(i); }
     if (d.phase === 'lobby') for (let i = 0; i < 4; i++) if (away(i) && now - d.seats[i].gone >= kept) this.remove(i);
   }
-  back(i, now) { const p = this.d.seats[i], was = this.paused; p.here = true; p.gone = null; if (p.lost) { p.lost = false; this.dirty = true; } if (was && !this.paused) this.resume(now); }
+  // When the last person went offline, plus an hour. Null while anyone is here, or if nobody sits here.
+  get releaseAt() { const l = this.d.seats.filter(p => p && !p.bot); return l.length && l.every(p => !p.here) ? Math.max(...l.map(p => p.gone)) + this.keep : null; }
+  // Everyone gets up. A match that was on is recorded as unfinished; its finished hands are already in the record.
+  clear(now) {
+    const d = this.d; if (this.playing) { d.table.phase = 'end'; this.record(now, false); } d.phase = 'lobby'; d.table = null; d.ready = []; d.stopped = null; this.clockLeft = null;
+    for (const [cid, c] of this.conns) if (c.seat !== null) { c.seat = null; this.send(cid, { k: 'none' }); }
+    for (let i = 0; i < 4; i++) if (d.seats[i] && !d.seats[i].bot) this.remove(i); this.dirty = true; this.plan(now);
+  }
+  back(i, now) { const p = this.d.seats[i], was = this.paused; if (!p.here || p.lost) this.dirty = true; p.here = true; p.gone = null; p.quit = false; if (p.lost) p.lost = false; if (was && !this.paused) this.resume(now); }
   // The phone vanished. for sure: they chose to leave, so nobody needs to wait to find out.
-  gone(i, now, sure) { const p = this.d.seats[i]; if (!p || p.bot) return; p.here = false; p.gone ??= now; if (sure) this.lose(i, now); this.plan(now); this.tell(now); }
+  gone(i, now, sure) { const p = this.d.seats[i]; if (!p || p.bot) return; if (p.here) this.dirty = true; p.here = false; p.gone ??= now; if (sure) { p.quit = true; this.lose(i, now); } this.plan(now); this.tell(now); }
   lose(i, now) { const p = this.d.seats[i], was = this.paused; p.lost = true; this.dirty = true; if (!was && this.paused) this.d.stopped = now; if (!was && this.paused) this.clockLeft = this.clockAt === null ? null : Math.max(3000, this.clockAt - now); }
   resume(now) { if (this.d.stopped && this.d.asked.at !== null) this.d.asked.at += now - this.d.stopped; this.d.stopped = null; this.beatAt = this.botAt = null; if (this.clockLeft != null) { this.clockAt = now + this.clockLeft; this.clockQ = this.d.table.q; } this.clockLeft = null; this.plan(now); }
   close(cid, now) { const i = this.seatOf(cid); this.conns.delete(cid); if (i !== null && this.d.seats[i]) this.gone(i, now, false); }
   leave(cid, i, now) { this.conns.get(cid).seat = null; if (this.d.phase === 'lobby') { this.remove(i); this.changed(now); } else this.gone(i, now, true); }
-  remove(i) { const p = this.d.seats[i], d = this.d; d.seats[i] = null; if (p && p.id === d.host) d.host = d.seats.filter(q => q && !q.bot).sort((a, b) => a.id - b.id)[0]?.id ?? null; if (this.empty) { d.seats = [null, null, null, null]; d.host = null; d.set = { ...SETTINGS }; d.family = null; } }
+  remove(i) { const p = this.d.seats[i], d = this.d; d.seats[i] = null; if (p && p.id === d.host) d.host = d.seats.filter(q => q && !q.bot).sort((a, b) => a.id - b.id)[0]?.id ?? null; if (this.empty) { d.seats = [null, null, null, null]; d.host = null; d.set = { ...SETTINGS }; d.family = null; d.pass = null; } }
 
   // Whoever the table is waiting for. A claim is private, so only those being asked are told.
   nudge(from, now) {
@@ -146,6 +166,7 @@ export class Room {
   nextBot() { const d = this.d; for (let i = 0; i < 4; i++) if (d.seats[i].bot && options(d.table, i)) return i; return null; }
   get wakeAt() { const l = [this.beatAt, this.botAt, this.clockAt, ...this.d.seats.map(p => p && this.playing && !p.here && !p.lost && p.gone !== null ? p.gone + GRACE : null)].filter(x => x !== null); return l.length ? Math.min(...l) : null; }
   tick(now) {
+    const over = this.releaseAt; if (over !== null && now >= over) return this.clear(now);
     const d = this.d; if (!this.playing) return;
     let hit = false;
     for (let i = 0; i < 4; i++) { const p = d.seats[i]; if (!p.here && !p.lost && p.gone !== null && now >= p.gone + GRACE) { this.lose(i, now); hit = true; } }
@@ -170,7 +191,7 @@ export class Room {
   tell(now) { for (const cid of this.conns.keys()) this.tellOne(cid, now); }
   tellOne(cid, now) {
     const me = this.seatOf(cid); if (me === null) return; const d = this.d, t = d.table;
-    this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, rec: !!d.family, seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost, coach: !!p.coach }),
+    this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, rec: !!d.family, ...(d.code === GROUP ? { pass: d.pass } : {}), seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost, coach: !!p.coach }),
       clock: this.clockAt === null ? null : { left: Math.max(0, this.clockAt - now), of: d.set.clock * 1000 }, v: t ? view(t, me) : null });
   }
 }

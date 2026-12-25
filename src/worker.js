@@ -7,29 +7,35 @@ import { GROUP, roomOf } from '../public/js/group.js';
 
 const CODE = /^\/ws\/(?:([A-Z]{4})|g\/([0-9a-f]{24}))$/; // a table by its letters, or a group's own table
 const CHECK = 10_000, SILENT = 22_000;                             // look for phones that vanished without saying so
-const KEEP_LOBBY = 60 * 60_000, KEEP_GAME = 24 * 60 * 60_000;      // how long an empty table is kept
 
 const random = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
 export class TableRoom extends DurableObject {
   constructor(ctx, env) {
-    super(ctx, env); this.pace = env.TEST_PACE ? +env.TEST_PACE : 1; this.out = []; // TEST_PACE is set only by the tests
+    super(ctx, env); this.out = [];
     this.lines = new Map(); this.timer = null;
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // answered without waking the room
     ctx.blockConcurrencyWhile(async () => {
-      const now = Date.now(); this.room = new Room({ send: (cid, m) => this.out.push([cid, JSON.stringify(m)]), data: (await ctx.storage.get('room')) || null, now, pace: this.pace, random });
-      for (const ws of ctx.getWebSockets()) { const a = ws.deserializeAttachment(); if (!a) continue; this.lines.set(a.cid, ws); if (a.seat !== null && this.room.d.seats[a.seat]?.id === a.id) { this.room.conns.set(a.cid, { seat: a.seat, tokens: 10, at: now }); if (!a.away) this.room.back(a.seat, now); } }
-      this.room.plan(now);
+      const now = Date.now(), data = (await ctx.storage.get('room')) || null, who = d => JSON.stringify(d.seats.map(p => p && [p.here, p.gone, p.lost])), saved = data && who(data); this.room = this.fresh(now, data);
+      for (const ws of ctx.getWebSockets()) { const a = ws.deserializeAttachment(); if (!a) continue; this.lines.set(a.cid, ws); this.room.d.code ||= a.code ?? ''; this.room.d.room ||= a.room ?? ''; if (a.seat !== null && this.room.d.seats[a.seat]?.id === a.id) { this.room.conns.set(a.cid, { seat: a.seat, tokens: 10, at: now }); if (!a.away) this.room.back(a.seat, now); } }
+      this.room.plan(now); this.room.dirty = !!data && who(this.room.d) !== saved; // save again only if someone has come or gone
     });
   }
+  // TEST_PACE and TEST_KEEP are set only by the tests
+  fresh(now, data = null, at = {}) { const e = this.env, r = new Room({ send: (cid, m) => this.out.push([cid, JSON.stringify(m)]), data, now, pace: e.TEST_PACE ? +e.TEST_PACE : 1, ...(e.TEST_KEEP ? { keep: +e.TEST_KEEP } : {}), random }); Object.assign(r.d, at); return r; }
   async fetch(req) {
     if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
-    const at = new URL(req.url).pathname; this.room.d.code ||= at.startsWith('/ws/g/') ? GROUP : at.slice(-4);
+    const [, letters, own] = new URL(req.url).pathname.match(CODE), code = own ? GROUP : letters, room = own ?? ''; this.room.d.code ||= code; this.room.d.room ||= room;
     const { 0: client, 1: server } = new WebSocketPair(), cid = crypto.randomUUID();
-    this.ctx.acceptWebSocket(server); server.serializeAttachment({ cid, seat: null, id: null, at: Date.now() }); this.lines.set(cid, server);
+    this.ctx.acceptWebSocket(server); server.serializeAttachment({ cid, seat: null, id: null, at: Date.now(), code, room }); this.lines.set(cid, server);
     return new Response(null, { status: 101, webSocket: client });
   }
-  async webSocketMessage(ws, raw) { const a = ws.deserializeAttachment(); if (!a) return; this.room.message(a.cid, raw, Date.now()); await this.settle(); }
+  async webSocketMessage(ws, raw) { const a = ws.deserializeAttachment(); if (!a) return; const proven = this.room.d.code === GROUP && await this.belongs(raw); this.room.message(a.cid, raw, Date.now(), proven); await this.settle(); }
+  // A group's own table is found by a hash of the group's key, so the key can be checked against the table's own address.
+  async belongs(raw) {
+    if (typeof raw !== 'string' || raw.length > 600 || !raw.includes('"join"')) return false; let key; try { key = JSON.parse(raw).family; } catch { return false; }
+    if (typeof key !== 'string' || !KEY.test(key)) return false; if (key !== this.ourKey && await roomOf(key) === this.room.d.room) this.ourKey = key; return key === this.ourKey;
+  }
   async webSocketClose(ws) { await this.lost(ws); }
   async webSocketError(ws) { await this.lost(ws); }
   async lost(ws) { const a = ws.deserializeAttachment(); if (!a || !this.lines.delete(a.cid)) return; this.room.close(a.cid, Date.now()); try { ws.close(1000); } catch {} await this.settle(); }
@@ -46,9 +52,10 @@ export class TableRoom extends DurableObject {
     this.timer = setTimeout(async () => { this.timer = null; this.room.tick(Math.max(at, Date.now())); await this.settle(); }, Math.max(0, at - Date.now()) + 2);
   }
   // Hand finished hands to the family's record. If that fails they stay saved here, and the next move or alarm tries again.
-  async deliver() {
-    if (this.busy) return; this.busy = true; const d = this.room.d;
-    try { while (d.out.length) { const f = d.out[0].f, batch = []; for (const e of d.out) { if (e.f !== f || batch.length === 10) break; batch.push(e); } await this.family(f).keep(batch); d.out.splice(0, batch.length); await this.ctx.storage.put('room', this.room.data()); } } catch (e) { console.log('record not delivered yet:', e?.message); } finally { this.busy = false; }
+  deliver() { return this.busy ??= this.handOver().finally(() => { this.busy = null; }); }
+  async handOver() {
+    const d = this.room.d;
+    try { while (d.out.length) { const f = d.out[0].f, batch = []; for (const e of d.out) { if (e.f !== f || batch.length === 10) break; batch.push(e); } await this.family(f).keep(batch); d.out.splice(0, batch.length); await this.ctx.storage.put('room', this.room.data()); } } catch (e) { console.log('record not delivered yet:', e?.message); }
   }
   family(key) { return this.env.TABLES.get(this.env.TABLES.idFromName('family:' + key)); }
   // The same kind of object, under the name family:<key>, keeps one family's names and matches. It never holds a table.
@@ -65,11 +72,11 @@ export class TableRoom extends DurableObject {
     const now = Date.now(), r = this.room;
     for (const [cid, ws] of [...this.lines]) { const a = ws.deserializeAttachment(), heard = Math.max(a?.at ?? 0, r.conns.get(cid)?.at ?? 0, this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0); if (now - heard > SILENT) await this.lost(ws); }
     r.tick(now); await this.settle();
-    if (this.lines.size) { await this.ctx.storage.delete('since'); await this.ctx.storage.setAlarm(now + (r.playing ? CHECK : 3 * CHECK)); return; }
+    // tick lets the table go once everyone has been offline for an hour. Until then, look again when that hour is up, or soon if a line is still open.
+    const over = r.releaseAt ?? now + 3 * CHECK; if (this.lines.size) { await this.ctx.storage.setAlarm(Math.min(over, now + (r.playing ? CHECK : 3 * CHECK))); return; }
     if (r.d.out.length) { await this.deliver(); if (r.d.out.length) { await this.ctx.storage.setAlarm(now + 3 * CHECK); return; } }
-    const since = (await this.ctx.storage.get('since')) ?? now, keep = r.playing ? KEEP_GAME : KEEP_LOBBY;
-    if (r.empty || now - since >= keep) { await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); this.room = new Room({ send: (cid, m) => this.out.push([cid, JSON.stringify(m)]), now, pace: this.pace, random }); return; }
-    await this.ctx.storage.put('since', since); await this.ctx.storage.setAlarm(since + keep);
+    if (!r.empty) { await this.ctx.storage.setAlarm(over); return; }
+    await this.ctx.storage.deleteAlarm(); await this.ctx.storage.deleteAll(); this.room = this.fresh(now, null, { code: r.d.code, room: r.d.room });
   }
 }
 

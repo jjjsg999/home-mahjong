@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Room, GRACE, VERSION, NUDGE_EVERY, SEAT_KEPT, SEAT_LENT } from '../../src/room.js';
+import { Room, GRACE, VERSION, NUDGE_EVERY, SEAT_KEPT, SEAT_LENT, RELEASE } from '../../src/room.js';
 import { GROUP, roomOf } from '../../public/js/group.js';
 import { standIn } from '../../src/standin.js';
 
@@ -95,7 +95,7 @@ test('old, repeated and nonsense messages change nothing', () => {
 test('two windows of one phone: the second becomes a new person', () => { const w = new World(31); w.join('a', 'token-aaaa', { create: 'new' }); assert.ok(last(w.join('a2', 'token-aaaa', { fresh: true }), 'token')); w.join('a3', 'token-aaaa'); assert.ok(last(w.phones.a, 'moved'), 'but a reload simply moves'); });
 
 // ---- a group's own table ----
-const OURS = 'abcdefghij12'; class Ours extends World { make(data) { super.make(data); this.room.d.code = GROUP; } come(cid, member, more = {}) { return this.join(cid, `token-${cid.repeat(4)}`, { create: true, family: OURS, member, ...more }); } }
+const OURS = 'abcdefghij12'; class Ours extends World { make(data) { super.make(data); this.room.d.code = GROUP; } say(cid, m) { this.room.message(cid, JSON.stringify(m), this.now, m.family === OURS); } /* the server checks the key against the table's address */ come(cid, member, more = {}) { return this.join(cid, `token-${cid.repeat(4)}`, { create: true, family: OURS, member, ...more }); } }
 test("a group's own table: the first person in opens it, the rest join, in any order and with no code", () => {
   const w = new Ours(40); w.come('c', 3); assert.equal(w.phones.c.room.host, w.phones.c.room.me); w.come('a', 1); w.come('d', 4); w.come('b', 2);
   assert.equal(w.phones.b.room.seats.filter(p => p?.here).length, 4); assert.equal(w.phones.b.room.code, GROUP); assert.equal(w.phones.b.room.rec, true); assert.ok(!JSON.stringify(w.phones.b.log).includes(OURS), 'the key is never sent back');
@@ -115,5 +115,44 @@ test("a group's own table: old scores and empty seats clear themselves, but neve
   w.come('d', 4); w.room.close('b', w.now); w.pass(SEAT_LENT - 1000); assert.ok(last(w.come('f', 6), 'full')); w.pass(2000); assert.equal(w.come('f', 6).room.seats.filter(p => p?.here).length, 4, 'someone who is really there gets the empty seat');
   w.say('d', { k: 'away' }); w.pass(SEAT_KEPT * 2); assert.ok(last(w.come('g', 7), 'full')); w.say('d', { k: 'back' }); assert.equal(w.phones.d.room.seats[w.phones.d.room.me].here, true, 'a phone that is only hidden keeps its seat');
 });
-test("a match in progress is never cleared from a group's own table", () => { const w = new Ours(44); for (const [c, m] of [['a', 1], ['b', 2], ['c', 3], ['d', 4]]) w.come(c, m); w.say('a', { k: 'start' }); const hand = JSON.stringify(w.phones.b.room.v.seats[w.phones.b.room.me].hand); for (const c of ['a', 'b', 'c', 'd']) w.room.close(c, w.now); w.pass(SEAT_KEPT * 6); w.come('b', 2); assert.equal(JSON.stringify(w.phones.b.room.v.seats[w.phones.b.room.me].hand), hand); });
+test("a match between people at a group's own table is kept for them until an hour has passed", () => { const w = new Ours(44); for (const [c, m] of [['a', 1], ['b', 2], ['c', 3], ['d', 4]]) w.come(c, m); w.say('a', { k: 'start' }); const hand = JSON.stringify(w.phones.b.room.v.seats[w.phones.b.room.me].hand); for (const c of ['a', 'b', 'c', 'd']) w.room.close(c, w.now); w.pass(RELEASE - 1000); w.come('b', 2); assert.equal(JSON.stringify(w.phones.b.room.v.seats[w.phones.b.room.me].hand), hand); });
 test("the address of a group's table is steady and does not give the key away", async () => { const a = await roomOf(OURS); assert.match(a, /^[0-9a-f]{24}$/); assert.equal(a, await roomOf(OURS)); assert.notEqual(a, await roomOf('abcdefghij13')); assert.ok(!a.includes(OURS)); });
+
+// ---- letting a table go ----
+const quitters = (w, l) => { for (const c of l) w.room.close(c, w.now); };
+test('everyone offline for an hour: the table is let go, in the middle of a hand, between hands, in the waiting room and on the final scores', () => {
+  for (const stage of ['hand', 'between', 'lobby', 'end']) {
+    const w = new World(50); w.four(); if (stage === 'between') w.hand(); if (stage === 'end') w.say('a', { k: 'end' }); if (stage === 'lobby') { w.say('a', { k: 'end' }); w.say('a', { k: 'again' }); }
+    quitters(w, 'abc'); w.pass(RELEASE * 3); w.room.tick(w.now); assert.equal(w.room.empty, false, `${stage}: one phone still here keeps the table`);
+    w.room.close('d', w.now); assert.equal(w.room.releaseAt, w.now + RELEASE, 'counted from the last one to go'); w.pass(RELEASE - 1); w.room.tick(w.now); assert.equal(w.room.empty, false, `${stage}: not before the hour`);
+    w.now += 1; w.room.tick(w.now); assert.equal(w.room.empty, true, stage); assert.equal(w.room.d.phase, 'lobby'); assert.equal(w.room.d.table, null); assert.equal(w.room.releaseAt, null);
+    assert.ok(last(w.join('a2', 'token-aaaa', { create: true, late: true }), 'none'), 'a phone waking up later goes to the front page'); assert.equal(w.room.empty, true);
+    assert.equal(w.join('z', 'token-zzzz', { create: true }).room.phase, 'lobby', 'and the code can be used again');
+  }
+});
+test('one person back within the hour starts it afresh', () => { const w = new World(51); w.four(); quitters(w, 'abcd'); w.pass(RELEASE - 5000); w.join('b2', 'token-bbbb'); assert.equal(w.phones.b2.room.phase, 'play'); w.room.close('b2', w.now); w.pass(RELEASE - 5000); w.room.tick(w.now); assert.equal(w.room.playing, true); w.pass(5000); w.room.tick(w.now); assert.equal(w.room.empty, true); });
+test('the hour goes on counting while the server sleeps or restarts, and a restart alone sends nobody home', () => {
+  const w = new World(52); w.four(); quitters(w, 'abcd'); w.pass(GRACE + 10); for (let i = 0; i < 5; i++) { w.now += RELEASE / 6; w.make(JSON.parse(JSON.stringify(w.room.data()))); } w.room.tick(w.now); assert.equal(w.room.playing, true); w.now += RELEASE / 6; w.make(JSON.parse(JSON.stringify(w.room.data()))); w.room.tick(w.now); assert.equal(w.room.empty, true);
+  const v = new World(53); v.four(); v.now += RELEASE * 5; v.make(JSON.parse(JSON.stringify(v.room.data()))); v.room.tick(v.now); assert.equal(v.room.playing, true, 'they were here until the restart'); assert.equal(v.join('a', 'token-aaaa').room.phase, 'play');
+});
+test('leaving and coming back are both saved', () => { const w = new World(54); w.join('a', 'token-aaaa', { create: 'new' }); w.room.dirty = false; w.room.close('a', w.now); assert.equal(w.room.dirty, true); w.room.dirty = false; w.join('a', 'token-aaaa'); assert.equal(w.room.dirty, true); assert.equal(w.room.d.seats[0].gone, null); });
+test('a phone that is only hidden, with its line still open, is told when the table has gone', () => { const w = new World(55); w.join('a', 'token-aaaa', { create: 'new' }); w.say('a', { k: 'away' }); w.pass(RELEASE); w.say('a', { k: 'back' }); assert.ok(last(w.phones.a, 'none')); assert.equal(w.room.empty, true); });
+test('a match that was let go is recorded as unfinished, and its finished hands are kept', () => {
+  const w = new Ours(56); for (const [c, m] of [['a', 1], ['b', 2], ['c', 3], ['d', 4]]) w.come(c, m); w.say('a', { k: 'start' }); w.hand(); for (const c of 'abcd') w.say(c, { k: 'ready' }); quitters(w, 'abcd'); w.pass(RELEASE); w.room.tick(w.now);
+  assert.deepEqual(w.room.d.out.map(e => e.k), ['start', 'hand', 'hand', 'end']); assert.ok(w.room.d.out[1].basic.result); assert.equal(w.room.d.out[2].basic.result, null, 'the hand that was cut short'); assert.equal(w.room.d.out.at(-1).finished, false); assert.ok(w.room.d.out.every(e => e.f === OURS)); assert.equal(w.room.d.match, null);
+});
+test("a solo match at a group's own table gives way to the others once its player has gone, and is still there for that player", () => {
+  const alone = seed => { const w = new Ours(seed); w.come('a', 1); w.say('a', { k: 'fill', on: true }); w.say('a', { k: 'start' }); assert.equal(w.room.playing, true); return w; };
+  let w = alone(57); assert.ok(last(w.come('b', 2), 'full'), 'not while it is being played'); w.room.close('a', w.now); w.pass(SEAT_LENT - 1000); assert.ok(last(w.come('b', 2), 'full'), 'nor for a phone locked for a moment'); w.pass(1000); assert.equal(w.come('b', 2).room.phase, 'lobby'); assert.equal(w.phones.b.room.seats.filter(Boolean).length, 1);
+  w = alone(58); w.say('a', { k: 'leave' }); assert.equal(w.come('b', 2).room.phase, 'lobby', 'at once if they chose to leave');
+  w = alone(59); w.say('a', { k: 'leave' }); w.pass(RELEASE - 1000); assert.equal(w.come('a', 1).room.phase, 'play', 'their own match'); w.room.close('a', w.now); w.pass(SEAT_LENT); assert.equal(w.come('z', 1).room.phase, 'play', 'on another phone too');
+  w = new Ours(60); w.come('a', 1); w.come('b', 2); w.say('a', { k: 'fill', on: true }); w.say('a', { k: 'start' }); w.say('a', { k: 'leave' }); w.say('b', { k: 'leave' }); w.pass(RELEASE - 1000); assert.ok(last(w.come('c', 3), 'full'), 'two real people: kept for the whole hour'); w.pass(1000); assert.equal(w.come('c', 3).room.phase, 'lobby');
+});
+test("a friend with the pass from the QR code: in for this sitting only, never as one of the group, and never with its key", () => {
+  const w = new Ours(61), guest = (cid, pass, more = {}) => w.join(cid, `token-${cid.repeat(4)}`, { pass, ...more }); assert.ok(last(guest('x', 'aaaaaaaa', { create: true }), 'none'), 'nobody has opened the table');
+  w.come('a', 1); const pass = w.phones.a.room.pass; assert.match(pass, /^[a-z0-9]{8}$/); for (const bad of [undefined, null, '', 'aaaaaaaa', 7]) assert.ok(last(guest('x', bad, { create: true }), 'none'));
+  guest('g', pass, { member: 2, family: 'zzzzzzzzzz99' }); assert.equal(w.phones.g.room.me, 1); assert.equal(w.room.d.seats[1].m, null, 'a number they claim counts for nothing'); assert.equal(w.room.d.family, OURS); assert.ok(!JSON.stringify(w.phones.g.log).includes(OURS));
+  w.come('b', 2); assert.equal(w.phones.b.room.seats.filter(Boolean).length, 3); w.room.close('g', w.now); w.pass(5000); assert.equal(guest('g', undefined).room.me, 1, 'back in their own seat');
+  for (const c of 'gab') w.say(c, { k: 'leave' }); assert.equal(w.room.empty, true); assert.ok(last(guest('g', pass, { create: true }), 'none'), 'the next sitting has another pass'); w.come('a', 1); assert.notEqual(w.phones.a.room.pass, pass); assert.ok(last(guest('g', pass), 'none')); assert.equal(w.join('q', 'token-qqqq', { create: true, family: 'zzzzzzzzzz99', member: 1 }).room, null, 'another family is no family here');
+});
+test('tables with a code have no pass, and need none', () => { const w = new World(62); w.join('a', 'token-aaaa', { create: 'new' }); assert.ok(!('pass' in w.phones.a.room)); });

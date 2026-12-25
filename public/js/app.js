@@ -2,7 +2,7 @@ import { kindOf, PAY, CAPS } from './rules.js';
 import { put } from './tiles.js';
 import { T, F, SAY } from './text.js';
 import { Net, VERSION } from './net.js';
-import { GROUP } from './group.js';
+import { GROUP, roomOf } from './group.js';
 import { sound, clack, breakShot, chime, speak, wake, hasVoice } from './sound.js';
 import qrcode from './qr.js';
 
@@ -12,9 +12,9 @@ const store = { get(k, d = '') { try { return localStorage.getItem('hjw-' + k) ?
 let lang = store.get('lang', 'zh') === 'en' ? 'en' : 'zh', name = store.get('name');
 let net = null, online = true, R = null;          // the line, whether it is up, and the last thing the room said
 // A link may carry a table (#KONG), a family (#f.key) or both (#KONG.key). #g.key is that group's own table, and #g.key.2 goes straight in as person 2:
-// J Games Library sends people here that way. The phone remembers its family and which name is its own.
+// J Games Library sends people here that way. #j.room.pass is what that table's QR code holds: it lets a friend in for this sitting, without the key. The phone remembers its family and which name is its own.
 const LIBRARY = 'https://j-games-library.jjjsg999.workers.dev/';
-const readLink = () => { const g = location.hash.match(/^#g\.([a-z0-9]{12})(?:\.(\d{1,3}))?$/); if (g) return { table: GROUP, family: g[1], member: +g[2] || 0 }; const m = location.hash.match(/^#(?:([A-Za-z]{4})|f)(?:\.([a-z0-9]{12}))?$/); return { table: m?.[1]?.toUpperCase() || '', family: m?.[2] || '' }; };
+const readLink = () => { const g = location.hash.match(/^#g\.([a-z0-9]{12})(?:\.(\d{1,3}))?$/); if (g) return { table: GROUP, family: g[1], member: +g[2] || 0 }; const j = location.hash.match(/^#j\.([0-9a-f]{24})\.([a-z0-9]{8})$/); if (j) return { table: GROUP, family: '', visit: { room: j[1], pass: j[2] } }; const m = location.hash.match(/^#(?:([A-Za-z]{4})|f)(?:\.([a-z0-9]{12}))?$/); return { table: m?.[1]?.toUpperCase() || '', family: m?.[2] || '' }; };
 let fam = { key: store.get('family'), names: [] }, me0 = +store.get('member', 0) || 0; try { fam.names = JSON.parse(store.get('names', '[]')); } catch {}
 const member = () => fam.names.find(n => n.id === me0), known = () => fam.names.length > 0, guest = () => !known() || me0 < 0, myName = () => guest() ? name.trim() : member()?.name || '';
 function useFamily(key) { if (!key || key === fam.key) return; fam = { key, names: [] }; me0 = 0; store.set('family', key); store.set('names', '[]'); store.set('member', 0); }
@@ -23,7 +23,10 @@ async function loadFamily() {
     const r = await fetch('/api/family/names', { headers: { 'X-Family': key }, cache: 'no-store' }); if (key !== fam.key) return;
     if (r.status === 404) { fam = { key: '', names: [] }; store.set('family', ''); store.set('names', '[]'); if (invite === GROUP) { invite = ''; busy = false; said = { k: 'noGroup' }; } } else if (r.ok) { fam.names = (await r.json()).names; store.set('names', JSON.stringify(fam.names)); if (me0 > 0 && !member()) me0 = 0; const s = R?.seats[R.me]; if (s && member() && s.coach !== member().coach) net?.send({ k: 'coach', on: member().coach }); }
   } catch { return; } if (!R) draw(); }
-const first0 = readLink(); let invite = first0.table, said = null, busy = false; useFamily(first0.family); if (first0.member) { me0 = first0.member; store.set('member', me0); }
+const first0 = readLink(); let visit = first0.visit || null, solo = false; // visit: at a group's table as a friend. solo: on the way to a table of one's own to practise
+// Someone of the group who scans its QR code is not a visitor: this phone knows the key that table was made from.
+async function atHome() { const v = visit; if (v && fam.key && await roomOf(fam.key) === v.room && visit === v) { visit = null; if (!R) draw(); } }
+let invite = first0.table, said = null, busy = false; useFamily(first0.family); if (first0.member) { me0 = first0.member; store.set('member', me0); }
 let pick = null, choose = null, sent = -1, panel = null, results = -1, slow = false, asked = { q: -1, at: 0 }, seenEv = null, sure = '', offAt = 0, lobbyKey = '';
 const t = () => T[lang], pts = n => n.toLocaleString('en');
 const who = p => { const s = R.seats[p]; return !s ? t().empty : s.bot ? t().bots[s.bot] : s.name || (p === R.me ? t().you : t().winds[p]); }, whoYou = p => p === R.me && lang === 'en' ? 'You' : who(p);
@@ -133,8 +136,8 @@ function list() {
 function home() {
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t()[e.dataset.t];
   $('name').placeholder = $('name').ariaLabel = t().name; $('code').placeholder = $('code').ariaLabel = t().codeIn; if (document.activeElement !== $('name')) $('name').value = name;
-  const code = invite === GROUP ? '' : invite, ours = !code && !!fam.key && (known() || invite === GROUP); // a phone that knows its group is offered the group's own table first
-  $('invite').hidden = !code; $('invite').textContent = code ? t().invited(code) : ''; $('openB').className = invite || ours ? '' : 'go'; $('openB').textContent = ours ? t().openOther : t().open; $('joinLink').hidden = !invite && !ours; $('joinLink').textContent = ours ? t().joinOurs : code ? t().joinCode(code) : ''; $('typed').hidden = !!invite;
+  const code = invite === GROUP ? '' : invite, ours = !code && !visit && !!fam.key && (known() || invite === GROUP); // a phone that knows its group is offered the group's own table first
+  $('invite').hidden = !code && !visit; $('invite').textContent = visit ? t().invitedHere : code ? t().invited(code) : ''; $('openB').className = invite || ours ? '' : 'go'; $('openB').textContent = ours ? t().openOther : t().open; $('joinLink').hidden = !invite && !ours; $('joinLink').textContent = visit ? t().join : ours ? t().joinOurs : code ? t().joinCode(code) : ''; $('typed').hidden = !!invite;
   $('library').hidden = !fam.key; $('library').href = LIBRARY + (fam.key ? '#g.' + fam.key : '');
   const pickName = known(); $('who').hidden = !pickName; $('name').hidden = pickName && !guest();
   if (pickName) { const h = `<p>${t().whoAreYou}</p><div>${fam.names.map(n => `<button data-member="${n.id}" aria-pressed="${n.id === me0}">${esc(n.name)}</button>`).join('')}<button class="other" data-member="-1" aria-pressed="${me0 < 0}">${t().someoneElse}</button></div>`; if ($('who').innerHTML !== h) $('who').innerHTML = h; }
@@ -157,14 +160,15 @@ function settings() {
 function over() { const el = $('over'), h = panel === 'settings' && screen() !== 'table' ? settings() : panel === 'list' && screen() === 'lobby' ? list() : ''; el.hidden = !h; if (el.dataset.h !== h) { el.dataset.h = h; const y = el.querySelector('.body')?.scrollTop || 0; el.innerHTML = h; if (y && h) el.querySelector('.body').scrollTop = y; } }
 const initial = n => { const c = [...n]; return /[\u3400-\u9fff]/.test(c.at(-1)) ? c.at(-1) : (c[0] || '?').toUpperCase(); }; // 阿何 and 阿傑 differ in the last character
 const qrs = {}; function qr(link) { if (!qrs[link]) { const q = qrcode(0, 'M'); q.addData(link); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; qrs[link] = `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR"><path d="${d}" fill="#17321f" shape-rendering="crispEdges"/></svg>`; } return qrs[link]; }
-const tail = () => R.rec && fam.key ? '.' + fam.key : '', here = () => R.code === GROUP ? '#g.' + fam.key : '#' + R.code + tail(), link = () => `${location.origin}/${here()}`;
+// here: this phone's own address bar, so that a reload comes back. link: what is shown and shared, which never holds the group's key.
+const guestLink = () => `#j.${net.path.slice(2)}.${R.pass}`, here = () => R.code !== GROUP ? '#' + R.code : visit ? guestLink() : '#g.' + fam.key + (me0 > 0 ? '.' + me0 : ''), link = () => `${location.origin}/${R.code === GROUP ? guestLink() : '#' + R.code}`;
 function lobby() {
   const host = isHost(), n = R.seats.filter(Boolean).length, gone = R.seats.findIndex(p => p && !p.here), bots = R.seats.some(p => p?.bot), dis = host ? '' : 'disabled';
   const seg = (k, l, opts) => `<div class="seg"><span>${l}</span><div role="group" aria-label="${l}">${opts.map(([val, txt]) => `<button data-set="${k}" data-val="${val}" aria-pressed="${R.set[k] === val}" ${dis}>${txt}</button>`).join('')}</div></div>`;
   const seat = d => { const p = (R.me + d) % 4, s = R.seats[p], pos = ['', t().right, t().across, t().left][d]; return `<div class="seat s${d}"><button data-sit="${p}" class="${s ? '' : 'gone'} ${s && !s.here ? 'dim' : ''}" style="--c:${COL[p]}" ${d ? '' : 'disabled'}><b class="wind">${s ? esc(initial(who(p))) : '？'}</b><span><strong>${esc(who(p))}</strong><small>${s && !s.here ? t().away : p === R.host && s ? t().host : pos}</small></span></button>${host && s && d ? `<button class="x" data-kick="${p}" aria-label="${esc(t().remove(who(p)))}">×</button>` : ''}</div>`; };
-  const h = `<div class="lob"><section class="inv"><button class="back" data-a="quit">${t().back}</button><button class="lang" data-a="lang">${t().other}</button><h1>${n < 4 ? ['', '一缺三', '二缺二', '三缺一'][n] : '四腳齊'}</h1><div class="qr">${qr(link())}</div>${R.code === GROUP ? `<p>${t().scanOurs}</p><p class="ours">${t().oursNote}</p>` : `<p>${t().scan}</p><div class="code" aria-label="${t().code} ${R.code}">${[...R.code].map(c => `<b>${c}</b>`).join('')}</div>`}<button class="share" data-a="share">${t().share}</button></section>
+  const h = `<div class="lob"><section class="inv"><button class="back" data-a="quit">${t().back}</button><button class="lang" data-a="lang">${t().other}</button><h1>${n < 4 ? ['', '一缺三', '二缺二', '三缺一'][n] : '四腳齊'}</h1><div class="qr">${qr(link())}</div>${R.code === GROUP ? `<p>${t().scanOurs}</p>${visit ? '' : `<p class="ours">${t().oursNote}</p>`}` : `<p>${t().scan}</p><div class="code" aria-label="${t().code} ${R.code}">${[...R.code].map(c => `<b>${c}</b>`).join('')}</div>`}<button class="share" data-a="share">${t().share}</button></section>
     <section class="tab"><h2>${t().seats}</h2><div class="round">${seat(2)}${seat(3)}<div class="mat">${'<i class="t"></i>'.replace('></i>', `>${face(18)}</i>`)}</div>${seat(1)}${seat(0)}</div><p class="sm">${t().seatHint}</p>${R.rec ? `<p class="rec">${t().recorded}${R.seats.some(s => s?.coach) ? `<br>${t().coachOn(esc(R.seats.map((s, i) => s?.coach ? who(i) : '').filter(Boolean).join(t().and)))}` : ''}</p>` : ''}
-    ${host && n < 4 ? `<button class="link" data-a="fill">${t().fill}</button>` : host && bots ? `<button class="link" data-a="unfill">${t().unfill}</button>` : ''}
+    ${host && R.code === GROUP && !R.seats.some((p, i) => p && !p.bot && i !== R.me) ? `<button class="link" data-a="practise">${t().practise}</button>` : host && n < 4 ? `<button class="link" data-a="fill">${t().fill}</button>` : host && bots ? `<button class="link" data-a="unfill">${t().unfill}</button>` : ''}
     <button class="go big" data-a="start" ${host && n === 4 && gone < 0 ? '' : 'disabled'}>${n < 4 ? t().wait(4 - n) : gone >= 0 ? t().waitBack(esc(who(gone))) : host ? t().start : t().waitHost}</button>
     <h2>${t().rules}${host ? '' : `<small>${t().hostSets}</small>`}</h2>${seg('cap', t().cap, CAPS.map(c => [c, `${c} ${t().faan}`]))}${seg('flowers', t().flowers, [[true, t().yes], [false, t().no]])}${seg('bao', t().bao, [[true, t().on], [false, t().off]])}${seg('rounds', t().length, [[1, t().r1], [4, t().r4]])}${seg('clock', t().clock, [[0, t().c0], [20, t().c20]])}
     <div class="foot"><p class="sm">${t().min3}</p><button class="link" data-a="settings">${t().settings}</button><button class="link" data-a="list">${t().list}</button></div>${toggle('calls', t().callsHere, sound.calls)}<p class="sm">${t().callNote}</p></section></div>`;
@@ -175,22 +179,24 @@ function lobby() {
 function connect(code, { create = false, take = null, move = false } = {}) {
   if (!myName()) { said = { k: guest() ? 'needName' : 'needWho' }; draw(); if (guest()) $('name').focus(); return; }
   net?.close(); busy = true; said = null; online = true; R = null; seenEv = null; lobbyKey = ''; draw();
-  net = new Net(code, { create, take, move, who: () => ({ name: myName(), ...(fam.key ? { family: fam.key, ...(guest() ? {} : { member: me0, coach: !!member()?.coach }) } : {}) }) }, { message: heard, line(ok) { if (ok === online) return; online = ok; offAt = Date.now(); if (!ok) setTimeout(() => R && draw(), 950); if (R) draw(); } });
+  const at = code === GROUP ? visit : null; net = new Net(code, { create: create && !at, take, move, visit: at, who: () => ({ name: myName(), ...(fam.key && !at ? { family: fam.key, ...(guest() ? {} : { member: me0, coach: !!member()?.coach }) } : {}) }) }, { message: heard, line(ok) { if (ok === online) return; online = ok; offAt = Date.now(); if (!ok) setTimeout(() => R && draw(), 950); if (R) draw(); } });
 }
 const joinOurs = () => connect(GROUP, { create: true });
 function openTable() { connect(Array.from(crypto.getRandomValues(new Uint8Array(4)), b => LETTERS[b % LETTERS.length]).join(''), { create: 'new' }); }
-function home0(why) { net?.close(); net = null; R = null; busy = false; panel = null; pick = choose = null; sent = -1; said = why || null; lobbyKey = ''; cache.clear(); draw(); }
+function home0(why) { net?.close(); net = null; R = null; busy = solo = false; panel = null; pick = choose = null; sent = -1; said = why || null; lobbyKey = ''; cache.clear(); draw(); }
+const forget = () => { store.set('last', ''); invite = ''; visit = null; history.replaceState(null, '', location.pathname + location.search); };
 function heard(m) {
   if (m.k === 'nudge') return nudged(m);
-  if (m.k === 'none') { const code = net.code; if (code === GROUP) return home0({ k: 'noFamily' }); if (net.resume) { invite = ''; history.replaceState(null, '', location.pathname); return home0({ k: 'gone' }); } return home0({ k: 'none', code }); }
+  if (m.k === 'none') { const code = net.code; if (net.joined || net.resume) { forget(); return home0({ k: 'gone' }); } if (visit) { forget(); return home0({ k: 'visitGone' }); } if (code === GROUP) return home0({ k: 'noFamily' }); return home0({ k: 'none', code }); }
   if (m.k === 'taken') return openTable();
   if (m.k === 'full') { invite = invite || net.code; return home0(m.lost.length ? { k: 'full', lost: m.lost, code: net.code } : { k: 'full' }); }
   if (m.k === 'dup') { invite = invite || (net.create === 'new' ? '' : net.code); return home0({ ...m, code: net.code }); }
-  if (m.k === 'kicked' || m.k === 'moved') { if (m.k === 'kicked') { store.set('last', ''); invite = ''; history.replaceState(null, '', location.pathname); } return home0(m); }
+  if (m.k === 'kicked' || m.k === 'moved') { if (m.k === 'kicked') forget(); return home0(m); }
   if (m.k === 'old') { let tried = false; try { tried = sessionStorage.getItem('hjw-old') === String(VERSION); sessionStorage.setItem('hjw-old', VERSION); } catch {} if (!tried) return location.reload(); return home0({ k: 'old' }); }
   if (m.k !== 'room') return;
   const first = !R, was = R; R = m; busy = false; invite = '';
-  if (first) { store.set('last', m.code); history.replaceState(null, '', here() + (m.code === GROUP && me0 > 0 ? '.' + me0 : '')); if (!sound.chosen) sound.calls = isHost(); fit(); }
+  if (first) { store.set('last', m.code + (visit ? visit.pass : '')); history.replaceState(null, '', here()); if (!sound.chosen) sound.calls = isHost(); fit(); }
+  if (solo && m.phase === 'lobby') { solo = false; net.send({ k: 'fill', on: true }); }
   if (m.phase === 'lobby') { panel = panel === 'list' || panel === 'settings' ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
   const v = m.v; if (was && was.phase === 'lobby') { panel = null; cache.clear(); fit(); if (L.turned) { $('turn').hidden = false; setTimeout(() => { $('turn').hidden = true; }, 2200); } }
   if (v.q !== asked.q) { asked = { q: v.q, at: Date.now() }; slow = false; choose = null; if (sent !== v.q) sent = -1; } else if (sent === v.q && v.ask) sent = -1;
@@ -218,12 +224,13 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { wa
 
 /* ---------- pressing things ---------- */
 const twice = (k, f) => () => { if (sure === k) { sure = ''; f(); } else { sure = k; draw(); setTimeout(() => { if (sure === k) { sure = ''; if (R) draw(); } }, 4000); } };
-function quit() { net?.send({ k: 'leave' }); net?.close(); store.set('last', ''); invite = ''; history.replaceState(null, '', location.pathname); home0(); }
+function quit() { net?.send({ k: 'leave' }); net?.close(); forget(); home0(); }
 const DO = {
   open: openTable, cancel: () => home0(), reload: () => location.reload(), quit, leave: twice('leave', quit), lang() { lang = lang === 'zh' ? 'en' : 'zh'; store.set('lang', lang); cache.clear(); lobbyKey = ''; draw(); },
   settings() { panel = 'settings'; coachErr = false; draw(); loadSize(); loadFamily(); }, coach() { coachErr = false; setCoach(!member().coach); }, moveHere() { connect(said.code, { move: true }); },
   joinLink() { connect(invite || GROUP, { create: true }); }, join() { const c = $('code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) { said = { k: 'needCode' }; draw(); return $('code').focus(); } connect(c); },
   start() { net.send({ k: 'start' }); }, fill() { net.send({ k: 'fill', on: true }); }, unfill() { net.send({ k: 'fill', on: false }); },
+  practise() { net.send({ k: 'leave' }); net.close(); forget(); solo = true; openTable(); }, // the group's own table stays free for the others
   async share() { const b = document.querySelector('.share'); try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: document.title, text: t().shareText, url: link() }); await navigator.clipboard.writeText(link()); } catch (e) { if (e?.name === 'AbortError') return; b.textContent = link(); return; } b.textContent = t().copied; setTimeout(() => { if (b.isConnected) b.textContent = t().share; }, 1800); },
   pass() { mine({ t: 'pass' }); }, win() { mine({ t: 'win' }); }, pong() { mine({ t: 'pong' }); }, undo() { choose = null; draw(); },
   chow() { const o = R.v.ask, k = kindOf(R.v.claimed.id); if (o.chow.length === 1) return mine({ t: 'chow', pair: o.chow[0] }); choose = o.chow.map(p => ({ a: { t: 'chow', pair: p }, tiles: [...p, k].sort((a, b) => a - b) })); draw(); },
@@ -246,11 +253,12 @@ $('name').addEventListener('input', e => { name = [...e.target.value].slice(0, 1
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); $('joinLink').hidden ? DO.open() : DO.joinLink(); } });
 $('code').addEventListener('input', e => { const p = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); if (p !== e.target.value) e.target.value = p; });
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); DO.join(); } });
-addEventListener('hashchange', () => { const l = readLink(); if (l.family && l.family !== fam.key) { useFamily(l.family); loadFamily(); } if (l.member) { me0 = l.member; store.set('member', me0); } if (l.table && l.table !== R?.code) { invite = l.table; home0(); if (l.member) goIn(); } else if (!R) draw(); });
+addEventListener('hashchange', () => { const l = readLink(); if (l.family && l.family !== fam.key) { useFamily(l.family); loadFamily(); } if (l.member) { me0 = l.member; store.set('member', me0); } if (l.table && l.table !== R?.code) { invite = l.table; visit = l.visit || null; home0(); atHome(); if (l.member) goIn(); } else if (!R) draw(); });
 
 fit(); draw(); window.__up = true; try { sessionStorage.removeItem('hjw-retry'); } catch {}
 // Straight to the group's own table, as soon as the name behind the number is known.
 async function goIn() { if (!member()) { busy = true; draw(); await loadFamily(); if (R || net) return; busy = false; } if (invite !== GROUP) return; if (myName()) joinOurs(); else draw(); }
 if (first0.member) goIn(); if (!first0.member || member()) loadFamily(); if (/^#f\./.test(location.hash)) history.replaceState(null, '', location.pathname + location.search);
 if (invite && invite !== GROUP && invite === store.get('last') && myName()) { connect(invite); net.resume = true; } // a reload goes straight back to the table
+if (visit) atHome().then(() => { if (visit && store.get('last') === GROUP + visit.pass && myName() && !net) { connect(GROUP); net.resume = true; } }); // and so does a visitor's
 if (/[?&]test=1/.test(location.search)) window.__t = { get R() { return R; }, get L() { return L; }, get net() { return net; }, get panel() { return panel; }, act: mine, heard, get fam() { return fam; } };
