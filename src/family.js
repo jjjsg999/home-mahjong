@@ -49,6 +49,19 @@ export class Family {
   // counts: a finished match with two or more real people. Only these go towards 雀王榜: everyone's points, and the places where there are any.
   matches() { return this.all('SELECT match.*, (SELECT COUNT(*) FROM hand WHERE hand.match = match.id) AS hands FROM match ORDER BY at DESC').map(m => this.shape(m)); }
   match(id) { const m = this.all('SELECT match.*, (SELECT COUNT(*) FROM hand WHERE hand.match = match.id) AS hands FROM match WHERE id = ?', String(id))[0]; return m ? { ...this.shape(m), list: this.all('SELECT basic, full FROM hand WHERE match = ? ORDER BY n', m.id).map(h => ({ ...JSON.parse(h.basic), full: h.full && JSON.parse(h.full) })) } : null; }
+  // ---- 雀王榜 ----
+  // Every match in short; the page works out the rankings (public/js/board.js).
+  board() { return { names: this.names().map(({ id, name }) => ({ id, name })), matches: this.matches().map(({ id, at, finished, counts, hands, results }) => ({ id, at, finished, counts, hands, results: results.map(({ m, name, pts, place }) => ({ m, name, pts, place })) })) }; }
+  // One match, hand by hand, as it was shown at the table. The coaching detail stays out: it holds everyone's tiles.
+  game(id) { const m = this.match(id); if (!m) return null; const { list, rules, scores, ...rest } = m; return { ...rest, list: list.map(({ full, ...h }) => h) }; }
+  // How each person plays, over the matches that count. A hand is theirs only if no computer made any of its decisions for them.
+  people() {
+    const all = {}; for (const m of this.matches()) { if (!m.counts) continue; const seated = m.seats.map((s, i) => s.bot ? -1 : m.seats.slice(0, i).filter(x => !x.bot).length), key = n => { const r = m.results.find(r => r.n === n); return r && (r.m ? 'm' + r.m : 'n' + r.name); };
+      for (const row of this.all('SELECT basic FROM hand WHERE match = ? ORDER BY n', m.id)) { const h = JSON.parse(row.basic), r = h.result; if (!r) continue; // stopped in the middle
+        for (let i = 0; i < 4; i++) { const k = (h.who ?? seated)[i] >= 0 && !h.cpu?.[i] && key((h.who ?? seated)[i]); if (!k) continue; const p = all[k] ??= { hands: 0, wins: 0, self: 0, threw: 0, faan: 0, best: null }; p.hands++;
+          if (r.winner === i) { p.wins++; p.faan += r.faan; if (r.self) p.self++; if (!p.best || r.faan > p.best.result.faan || (r.faan === p.best.result.faan && r.raw >= p.best.result.raw)) p.best = { match: m.id, at: m.at, n: h.n, result: r }; } else if (r.from === i) p.threw++; } } }
+    for (const p of Object.values(all)) if (p.best) { const { from, winner, pay, liable, why, ...r } = p.best.result; p.best.result = r; } return { people: all };
+  }
   // How much room the record takes. bytes is the whole database as Cloudflare counts it; full is the coaching part of the text in it.
   size() { const s = this.all('SELECT (SELECT COUNT(*) FROM match) AS matches, COUNT(*) AS hands, COUNT(full) AS coached, COALESCE(SUM(LENGTH(full)), 0) AS full FROM hand')[0]; return { bytes: this.sql.databaseSize, limit: LIMIT, ...s }; }
   everything() { return { names: this.names(), matches: this.matches().map(m => this.match(m.id)) }; }

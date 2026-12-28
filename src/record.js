@@ -15,12 +15,12 @@ export const beginHand = (t, now, coach = []) => ({ v: RECORD, n: t.hand, at: no
 export function note(rec, seat, a, ms, how) { if (!rec.log) return; if (!rec.coach.includes(seat)) ms = null; const e = [seat, CODE[a.t], a.t === 'throw' ? a.id : a.t === 'kong' ? a.k ?? null : a.t === 'chow' ? [...a.pair] : null, ms === null ? null : Math.max(0, Math.round(ms / 100))]; if (how) e.push(+how); rec.log.push(e); }
 // The room adds two things to every hand: who, for each seat the number of the person in it (their place in the match's results, -1 for a
 // computer), and cpu, how many of the seat's decisions a computer made.
-export function endHand(rec, t, now) {
-  const r = t.result; rec.ms = now - rec.at; rec.after = [...t.scores];
-  rec.result = r && (r.draw ? { draw: true } : { winner: r.winner, self: r.self, rob: !!r.rob, from: r.from, id: r.id, raw: r.raw, faan: r.faan, limit: r.limit, lines: r.lines, pay: r.pay, liable: r.liable, why: r.why,
+// How a hand ended, as everyone saw it on the results screen.
+export function outcome(t) {
+  const r = t.result; return r && (r.draw ? { draw: true } : { winner: r.winner, self: r.self, rob: !!r.rob, from: r.from, id: r.id, raw: r.raw, faan: r.faan, limit: r.limit, lines: r.lines, pay: r.pay, liable: r.liable, why: r.why,
     hand: t.hands[r.winner], melds: t.melds[r.winner].map(m => ({ type: m.type, tiles: m.tiles })), flowers: t.flowers[r.winner] }); // the winning tiles, to show without a replay
-  return rec;
 }
+export function endHand(rec, t, now) { rec.ms = now - rec.at; rec.after = [...t.scores]; rec.result = outcome(t); return rec; }
 // The two tiers, apart: [basic, coaching or null].
 export const tiers = rec => { const { v, first, before, wall, log, coach, ...basic } = rec; return [basic, log ? rec : null]; };
 // Plays a recorded hand again. see(table, entry) is called before each decision, and once at the end with null.

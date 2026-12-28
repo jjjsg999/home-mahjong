@@ -65,7 +65,7 @@ export class TableRoom extends DurableObject {
   setCoach(id, on) { return this.book.setCoach(id, on); }
   sync(members) { return this.book.sync(members); }
   peek() { return this.room.peek(Date.now()); }
-  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'size' ? b.size() : b.everything() : null; }
+  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'size' ? b.size() : b.everything() : null; }
 
   async alarm() {
     if (this.book.exists) return; // a family's record is never cleared away
@@ -105,7 +105,7 @@ export class Library extends WorkerEntrypoint {
 
 export default {
   async fetch(req, env) {
-    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
+    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
     if (!m && !api) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
     if (api) return family(req, env, api[1], api[2]);

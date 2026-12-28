@@ -5,6 +5,7 @@ import { Net, VERSION } from './net.js';
 import { GROUP, roomOf } from './group.js';
 import { sound, clack, breakShot, chime, speak, wake, hasVoice } from './sound.js';
 import qrcode from './qr.js';
+import { makePages } from './pages.js';
 
 const $ = id => document.getElementById(id), esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const WIND = '東南西北', COL = ['#e4503c', '#f2ab2e', '#58b1ec', '#b98af0'], LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -21,7 +22,7 @@ function useFamily(key) { if (!key || key === fam.key) return; fam = { key, name
 async function loadFamily() {
   const key = fam.key; if (!key) return; try {
     const r = await fetch('/api/family/names', { headers: { 'X-Family': key }, cache: 'no-store' }); if (key !== fam.key) return;
-    if (r.status === 404) { fam = { key: '', names: [] }; store.set('family', ''); store.set('names', '[]'); if (invite === GROUP) { invite = ''; busy = false; said = { k: 'noGroup' }; } } else if (r.ok) { fam.names = (await r.json()).names; store.set('names', JSON.stringify(fam.names)); if (me0 > 0 && !member()) me0 = 0; const s = R?.seats[R.me]; if (s && member() && s.coach !== member().coach) net?.send({ k: 'coach', on: member().coach }); }
+    if (r.status === 404) { fam = { key: '', names: [] }; store.set('family', ''); store.set('names', '[]'); if (invite === GROUP) { invite = ''; busy = false; said = { k: 'noGroup' }; } } else if (r.ok) { fam.names = (await r.json()).names; store.set('names', JSON.stringify(fam.names)); if (me0 > 0 && !member()) me0 = 0; if (!R && panel !== 'board') B.load(); const s = R?.seats[R.me]; if (s && member() && s.coach !== member().coach) net?.send({ k: 'coach', on: member().coach }); }
   } catch { return; } if (!R) draw(); }
 const first0 = readLink(); let visit = first0.visit || null; // visit: at a group's table as a friend
 // Someone of the group who scans its QR code is not a visitor: this phone knows the key that table was made from.
@@ -32,6 +33,7 @@ const t = () => T[lang], pts = n => n.toLocaleString('en');
 const who = p => { const s = R.seats[p]; return !s ? t().empty : s.bot ? t().bots[s.bot] : s.name || (p === R.me ? t().you : t().winds[p]); }, whoYou = p => p === R.me && lang === 'en' ? 'You' : who(p);
 const rel = p => (p - R.me + 4) % 4, isHost = () => R.host === R.me, resting = () => R.phase === 'play' && !!R.seats[R.me].rest;
 put(document);
+const B = makePages({ t, lang: () => lang, esc, tile: (...a) => tile(...a), pts, key: () => fam.key, draw: () => draw(), store, wide: () => screen() === 'table' || innerWidth >= 900 || (innerWidth > innerHeight && innerWidth >= 600) });
 
 /* ---------- fitting the table to the screen ---------- */
 let L = {}; const COLS = 19, ROWS = 6, SPOTS = [];
@@ -126,10 +128,14 @@ function sheet(v) {
   const off = !online && Date.now() - offAt > 900, lost = R.paused ? R.seats.map((p, i) => p.lost && !p.rest ? i : -1).filter(i => i >= 0) : [];
   const kind = off ? 'off' : panel || (R.phase === 'end' ? 'end' : lost.length ? 'lost' : v.phase === 'over' && results === v.q ? 'result' : null), el = $('sheet');
   el.hidden = !kind; if (!kind) { cache.delete('sheet'); el.innerHTML = ''; el.dataset.kind = ''; return; } el.dataset.kind = kind;
-  html('sheet', { off: () => `<div class="lost" style="--c:#f6c453"><b class="wind">…</b><h2>${t().re}</h2><p>${t().reNote}</p><button data-a="quit">${t().leave}</button></div>`,
+  keep(el, () => html('sheet', { off: () => `<div class="lost" style="--c:#f6c453"><b class="wind">…</b><h2>${t().re}</h2><p>${t().reNote}</p><button data-a="quit">${t().leave}</button></div>`,
     lost: () => `<div class="lost" style="--c:${COL[lost[0]]}"><b class="wind">…</b><h2>${t().lost(esc(lost.map(who).join(t().and)))}</h2><p>${t().lostNote}<br>${isHost() ? t().coverNote : t().askHost}</p>${isHost() ? lost.map(p => `<button class="go" data-cover="${p}">${t().cover(esc(who(p)))}</button>`).join('') : ''}<div class="two">${resting() ? `<button data-a="iAmBack">${t().iAmBack}</button>` : isHost() ? `<button data-a="endGame">${sure === 'end' ? t().endSure : t().endGame}</button>` : ''}<button data-a="menu">${t().menu}</button></div></div>`,
-    result: () => result(v), end: () => final(v), menu, pay, list }[kind]());
+    result: () => result(v), end: () => final(v), menu, pay, list, board: B.view, now: () => soFar(v) }[kind]()));
 }
+// A page that scrolls stays where it was when it is drawn again, and when someone comes back to it.
+function keep(el, f) { const a = el.querySelector('[data-scroll]'); if (a) B.s.scrolls[a.dataset.scroll] = a.scrollTop; f(); const b = el.querySelector('[data-scroll]'); if (b && b !== a) b.scrollTop = B.s.scrolls[b.dataset.scroll] || 0; }
+// ☰ 本場戰況: how each hand of this match went, at any table.
+const soFar = v => B.now([0, 1, 2, 3].sort((a, b) => v.scores[b] - v.scores[a]).map(p => [`<b class="wind" style="--c:${COL[p]}">${WIND[v.seats[p].wind]}</b>`, who(p), v.scores[p] - v.start]), t().b.soFar(lang === 'zh' ? WIND[v.round] : t().winds[v.round], v.phase === 'over' ? v.hand : v.hand - 1));
 // Between hands: who has pressed 準備好 and who is still looking at the hand. A computer's seat never keeps anyone waiting.
 const looking = p => !R.ready.includes(p) && !R.seats[p].bot && !R.seats[p].rest;
 const state = p => R.seats[p].lost && !R.seats[p].rest ? `<span class="off">${t().dropped}</span>` : R.seats[p].rest ? `<span class="see">${R.seats[p].rest === 'host' ? t().coverTag : t().restTag}</span>` : looking(p) ? `<span class="see wait">${t().looking}</span>` : `<span class="see ok">✓ ${t().ready}</span>`;
@@ -146,15 +152,15 @@ function paid(r) {
 }
 // Final scores. With computers in it, or people who came and went, only the people are listed: their own points, and their places.
 function final(v) {
-  const l = R.results || [], simple = l.length < 2 || (l.length === 4 && l.every(p => p.stayed) && (l.every(p => p.place) || l.every(p => !p.place))); if (!simple) return people(l);
+  const l = R.results || [], side = ours() ? B.after(R.last) : '', note = R.last && !R.last.counts && ours() ? `<p class="nc">${t().b.notCounted}</p>` : '', wrap = h => side ? `<div class="endw">${h}${side}</div>` : h, simple = l.length < 2 || (l.length === 4 && l.every(p => p.stayed) && (l.every(p => p.place) || l.every(p => !p.place))); if (!simple) return wrap(people(l, note));
   const order = [0, 1, 2, 3].sort((a, b) => v.scores[b] - v.scores[a]), top = v.scores[order[0]];
-  return `<div class="fin"><h2>${t().end}</h2><ol>${order.map(p => { const d = v.scores[p] - v.start, king = v.scores[p] === top && d > 0; return `<li style="--c:${COL[p]}" class="${king ? 'king' : ''}"><b class="wind">${order.findIndex(q => v.scores[q] === v.scores[p]) + 1}</b><span class="nm">${esc(who(p))}${king ? `<svg viewBox="0 0 48 33" aria-hidden="true"><use href="#crown" width="48" height="33"/></svg><em>${t().king}</em>` : ''}</span><span class="pt">${pts(v.scores[p])}</span><span class="d ${d < 0 ? 'minus' : d ? 'plus' : ''}">${d < 0 ? '−' : d ? '+' : ''}${pts(Math.abs(d))}</span></li>`; }).join('')}</ol><div class="two"><button class="go" data-a="again">${t().again}</button><button data-a="quit">${t().leave}</button></div></div>`;
+  return wrap(`<div class="fin"><h2>${t().end}</h2>${note}<ol>${order.map(p => { const d = v.scores[p] - v.start, king = v.scores[p] === top && d > 0; return `<li style="--c:${COL[p]}" class="${king ? 'king' : ''}"><b class="wind">${order.findIndex(q => v.scores[q] === v.scores[p]) + 1}</b><span class="nm"><span class="fname">${esc(who(p))}</span>${king ? `<svg viewBox="0 0 48 33" aria-hidden="true"><use href="#crown" width="48" height="33"/></svg><em>${t().king}</em>` : ''}</span><span class="pt">${pts(v.scores[p])}</span><span class="d ${d < 0 ? 'minus' : d ? 'plus' : ''}">${d < 0 ? '−' : d ? '+' : ''}${pts(Math.abs(d))}</span></li>`; }).join('')}</ol><div class="two"><button class="go" data-a="again">${t().again}</button><button data-a="quit">${t().leave}</button></div></div>`);
 }
-const people = l => `<div class="fin"><h2>${t().end}</h2><ol>${[...l].sort((a, b) => (a.place || 9) - (b.place || 9) || b.pts - a.pts).map(p => { const c = p.seat === null ? '#b9c7bf' : COL[p.seat], note = p.place ? (p.stayed ? '' : t().gone1) : l.some(q => q.place) ? (p.stayed ? '' : t().gone1 + t().and) + t().half : t().cut;
-  return `<li style="--c:${c}" class="${p.place === 1 ? 'king' : ''}"><b class="wind">${p.place || '–'}</b><span class="nm">${esc(p.name)}${p.place === 1 ? `<svg viewBox="0 0 48 33" aria-hidden="true"><use href="#crown" width="48" height="33"/></svg><em>${t().king}</em>` : ''}</span><span class="note">${note}</span><span class="d ${p.pts < 0 ? 'minus' : p.pts ? 'plus' : ''}">${p.pts < 0 ? '−' : p.pts ? '+' : ''}${pts(Math.abs(p.pts))}</span></li>`; }).join('')}${cpu(-l.reduce((n, p) => n + p.pts, 0))}</ol><div class="two"><button class="go" data-a="again">${t().again}</button><button data-a="quit">${t().leave}</button></div></div>`;
+const people = (l, note = '') => `<div class="fin"><h2>${t().end}</h2>${note}<ol>${[...l].sort((a, b) => (a.place || 9) - (b.place || 9) || b.pts - a.pts).map(p => { const c = p.seat === null ? '#b9c7bf' : COL[p.seat], note = p.place ? (p.stayed ? '' : t().gone1) : l.some(q => q.place) ? (p.stayed ? '' : t().gone1 + t().and) + t().half : t().cut;
+  return `<li style="--c:${c}" class="${p.place === 1 ? 'king' : ''}"><b class="wind">${p.place || '–'}</b><span class="nm"><span class="fname">${esc(p.name)}</span>${p.place === 1 ? `<svg viewBox="0 0 48 33" aria-hidden="true"><use href="#crown" width="48" height="33"/></svg><em>${t().king}</em>` : ''}</span><span class="note">${note}</span><span class="d ${p.pts < 0 ? 'minus' : p.pts ? 'plus' : ''}">${p.pts < 0 ? '−' : p.pts ? '+' : ''}${pts(Math.abs(p.pts))}</span></li>`; }).join('')}${cpu(-l.reduce((n, p) => n + p.pts, 0))}</ol><div class="two"><button class="go" data-a="again">${t().again}</button><button data-a="quit">${t().leave}</button></div></div>`;
 const cpu = n => `<li class="cpu"><span></span><span>${t().computers}</span><span></span><span class="d">${n < 0 ? '−' : n ? '+' : ''}${pts(Math.abs(n))}</span></li>`; // what the computers won or lost between them
 const toggle = (a, l, on) => `<button class="sw" data-a="${a}" role="switch" aria-checked="${on}"><span>${l}</span><i></i></button>`;
-const menu = () => `<div class="menu"><div><h2>${t().menu}</h2>${toggle('tileSound', t().sounds, sound.tiles)}${toggle('calls', t().calls, sound.calls)}<p>${sound.calls && !hasVoice() ? t().noVoice : t().callNote}</p></div><div><button data-a="pay">${t().list}</button><button data-a="lang">${t().other}</button>${R.phase === 'play' ? `<button data-a="${resting() ? 'iAmBack' : 'rest'}">${resting() ? t().iAmBack : t().rest}</button>` : ''}${isHost() && R.phase === 'play' ? `<button data-a="endGame">${sure === 'end' ? t().endSure : t().endGame}</button>` : ''}<button data-a="leave">${R.phase === 'play' ? sure === 'leave' ? t().leaveGameSure : t().leaveGame : sure === 'leave' ? t().leaveSure : t().leave}</button><button class="go" data-a="close">${t().close}</button></div></div>`;
+const menu = () => `<div class="menu"><div><h2>${t().menu}</h2>${toggle('tileSound', t().sounds, sound.tiles)}${toggle('calls', t().calls, sound.calls)}<p>${sound.calls && !hasVoice() ? t().noVoice : t().callNote}</p></div><div>${R.phase === 'play' ? `<button data-a="soFar">${t().b.now}</button>` : ''}<div class="two"><button data-a="pay">${t().list}</button><button data-a="lang">${t().other}</button></div>${R.phase === 'play' ? `<button data-a="${resting() ? 'iAmBack' : 'rest'}">${resting() ? t().iAmBack : t().rest}</button>` : ''}${isHost() && R.phase === 'play' ? `<button data-a="endGame">${sure === 'end' ? t().endSure : t().endGame}</button>` : ''}<button data-a="leave">${R.phase === 'play' ? sure === 'leave' ? t().leaveGameSure : t().leaveGame : sure === 'leave' ? t().leaveSure : t().leave}</button><button class="go" data-a="close">${t().close}</button></div></div>`;
 // 番數表: what each number of faan pays. Faan above this table's cap are shown dimmed, because they pay the cap.
 const payTable = () => { const cap = R ? R.set.cap : 13; return `<table class="pays"><thead><tr><th>${t().faan}</th><th>${t().colOut}</th><th>${t().colSelf}</th></tr></thead><tbody>${Object.keys(PAY).map(n => `<tr class="${+n > cap ? 'above' : +n === cap ? 'cap' : ''}"><th>${n}</th><td>${PAY[n][0]}</td><td>${PAY[n][1]}</td></tr>`).join('')}</tbody></table>`; };
 const payNotes = front => `<p>${t().off1}</p><p>${t().off2}</p>${front ? '' : `<p>${t().others3}</p>`}${R && R.set.cap < 13 ? `<p class="capped">${t().capped(R.set.cap)}</p>` : ''}`;
@@ -173,6 +179,7 @@ function home() {
   const code = invite === GROUP ? '' : invite, ours = !code && !visit && !!fam.key && (known() || invite === GROUP); // a phone that knows its group is offered the group's own table first
   $('invite').hidden = !code && !visit; $('invite').textContent = visit ? t().invitedHere : code ? t().invited(code) : ''; $('openB').className = invite || ours ? '' : 'go'; $('openB').textContent = ours ? t().openOther : t().open; $('joinLink').hidden = !invite && !ours; $('joinLink').textContent = visit ? t().join : ours ? t().joinOurs : code ? t().joinCode(code) : ''; $('typed').hidden = !!invite;
   $('library').hidden = !fam.key; $('library').href = LIBRARY + (fam.key ? '#g.' + fam.key : '');
+  const top = $('king'), crown = `<svg viewBox="0 0 48 33" aria-hidden="true"><use href="#crown" width="48" height="33"/></svg>`, h0 = known() && !visit && !code ? `${crown}<span>${B.king() ? `${t().b.king}<b>${esc(B.king())}</b>` : B.ready ? t().b.vacant : t().b.title}</span><em>${lang === 'zh' && (B.king() || B.ready) ? t().b.title + ' ' : ''}›</em>` : ''; top.hidden = !h0; if (top.dataset.h !== h0) { top.dataset.h = h0; top.innerHTML = h0; }
   const pickName = known(); $('who').hidden = !pickName; $('name').hidden = pickName && !guest();
   if (pickName) { const h = `<p>${t().whoAreYou}</p><div>${fam.names.map(n => `<button data-member="${n.id}" aria-pressed="${n.id === me0}">${esc(n.name)}</button>`).join('')}<button class="other" data-member="-1" aria-pressed="${me0 < 0}">${t().someoneElse}</button></div>`; if ($('who').innerHTML !== h) $('who').innerHTML = h; }
   $('home').classList.toggle('picking', !busy && said?.k === 'pick'); $('home').classList.toggle('busy', busy); const el = $('said'); el.innerHTML = busy ? `${t().connecting} <button data-a="cancel">${t().cancel}</button>` : !said ? '' : said.k === 'pick' ? `${t().pickSeat}<span class="seats free">${said.free.map(f => `<button class="go" data-seat="${f.seat}"><b class="wind" style="--c:${COL[f.seat]}">${WIND[f.wind]}</b><span>${t().bots[f.bot]}<small>${pts(f.score)}</small></span></button>`).join('')}</span>${said.lost.length ? `${t().orLost}<span class="seats">${said.lost.map(s => `<button data-take="${s.seat}">${esc(t().takeSeat(s.name || t().winds[s.seat]))}</button>`).join('')}</span>` : ''}<button data-a="cancel">${t().cancel}</button>` : said.lost ? `${t().fullTake}<span class="seats">${said.lost.map(s => `<button data-take="${s.seat}">${esc(t().takeSeat(s.name || t().winds[s.seat]))}</button>`).join('')}</span>` : said.k === 'old' ? `${t().old} <button data-a="reload">${t().reload}</button>` : esc(typeof t()[said.k] === 'function' ? t()[said.k](said.name ?? said.code) : t()[said.k]) + (said.move ? `<br><button data-a="moveHere">${t().moveHere}</button>` : '');
@@ -191,7 +198,7 @@ function settings() {
     ${known() ? `<h3>${t().storage}</h3>${size ? `<div class="bar"><i style="width:${Math.max(.6, full)}%"></i></div><p><strong>${room(size.bytes)}</strong> / 5 GB${lang === 'zh' ? '，' : ', '}${t().sizeOf(size.matches, size.hands)}${size.full ? `<br>${t().coachPart(room(size.full), size.coached)}` : ''}</p>` : `<p>…</p>`}` : ''}
     <h3>${t().device}</h3>${toggle('tileSound', t().sounds, sound.tiles)}${toggle('calls', t().calls, sound.calls)}<p>${t().callNote}</p><button class="plain" data-a="lang">${t().other}</button></div></div>`;
 }
-function over() { const el = $('over'), h = panel === 'settings' && screen() !== 'table' ? settings() : panel === 'list' && screen() === 'lobby' ? list() : ''; el.hidden = !h; if (el.dataset.h !== h) { el.dataset.h = h; const y = el.querySelector('.body')?.scrollTop || 0; el.innerHTML = h; if (y && h) el.querySelector('.body').scrollTop = y; } }
+function over() { const el = $('over'), h = panel === 'settings' && screen() !== 'table' ? settings() : panel === 'list' && screen() === 'lobby' ? list() : panel === 'board' && screen() !== 'table' ? B.view() : ''; el.hidden = !h; if (el.dataset.h !== h && panel === 'board') { el.dataset.h = h; keep(el, () => { el.innerHTML = h; }); } else if (el.dataset.h !== h) { el.dataset.h = h; const y = el.querySelector('.body')?.scrollTop || 0; el.innerHTML = h; if (y && h) el.querySelector('.body').scrollTop = y; } }
 const initial = n => { const c = [...n]; return /[\u3400-\u9fff]/.test(c.at(-1)) ? c.at(-1) : (c[0] || '?').toUpperCase(); }; // 阿何 and 阿傑 differ in the last character
 const qrs = {}; function qr(link) { if (!qrs[link]) { const q = qrcode(0, 'M'); q.addData(link); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`; qrs[link] = `<svg viewBox="-2 -2 ${n + 4} ${n + 4}" role="img" aria-label="QR"><path d="${d}" fill="#17321f" shape-rendering="crispEdges"/></svg>`; } return qrs[link]; }
 // here: this phone's own address bar, so that a reload comes back. link: what is shown and shared, which never holds the group's key.
@@ -204,7 +211,7 @@ function lobby() {
     <section class="tab"><h2>${t().seats}</h2><div class="round">${seat(2)}${seat(3)}<div class="mat">${'<i class="t"></i>'.replace('></i>', `>${face(18)}</i>`)}</div>${seat(1)}${seat(0)}</div><p class="sm">${t().seatHint}</p>${R.rec ? `<p class="rec">${t().recorded}${R.seats.some(s => s?.coach) ? `<br>${t().coachOn(esc(R.seats.map((s, i) => s?.coach ? who(i) : '').filter(Boolean).join(t().and)))}` : ''}</p>` : ''}
     <button class="go big" data-a="start" ${host && gone < 0 ? '' : 'disabled'}>${gone >= 0 ? t().waitBack(esc(who(gone))) : !host ? t().waitHost : n < 4 ? t().startWith(4 - n) : t().start}</button>${n < 4 ? `<p class="sm">${t().filled}</p>` : ''}
     <h2>${t().rules}${host ? '' : `<small>${t().hostSets}</small>`}</h2>${seg('cap', t().cap, CAPS.map(c => [c, `${c} ${t().faan}`]))}${seg('flowers', t().flowers, [[true, t().yes], [false, t().no]])}${seg('bao', t().bao, [[true, t().on], [false, t().off]])}${seg('rounds', t().length, [[1, t().r1], [4, t().r4]])}${seg('clock', t().clock, [[0, t().c0], [20, t().c20]])}${seg('level', t().level, [['easy', t().easy], ['strong', t().strong]])}
-    <div class="foot"><p class="sm">${t().min3}</p><button class="link" data-a="settings">${t().settings}</button><button class="link" data-a="list">${t().list}</button></div>${toggle('calls', t().callsHere, sound.calls)}<p class="sm">${t().callNote}</p></section></div>`;
+    <div class="foot"><p class="sm">${t().min3}</p>${ours() ? `<button class="link" data-a="board">${t().b.title}</button>` : ''}<button class="link" data-a="settings">${t().settings}</button><button class="link" data-a="list">${t().list}</button></div>${toggle('calls', t().callsHere, sound.calls)}<p class="sm">${t().callNote}</p></section></div>`;
   if (h !== lobbyKey) { lobbyKey = h; $('front').innerHTML = h; } over();
 }
 
@@ -220,6 +227,7 @@ function home0(why) { net?.close(); net = null; R = cast = null; busy = false; p
 const forget = () => { store.set('last', ''); invite = ''; visit = null; history.replaceState(null, '', location.pathname + location.search); };
 function heard(m) {
   if (m.k === 'nudge') return nudged(m);
+  if (m.k === 'hands') { B.s.hands = m.list; if (panel === 'now') draw(); return; }
   if (m.k === 'none') { const code = net.code; if (net.joined || net.resume) { forget(); return home0({ k: 'gone' }); } if (visit) { forget(); return home0({ k: 'visitGone' }); } if (code === GROUP) return home0({ k: 'noFamily' }); return home0({ k: 'none', code }); }
   if (m.k === 'taken') return openTable();
   if (m.k === 'pick') { invite = invite || net.code; return home0({ ...m, code: net.code }); }
@@ -230,8 +238,9 @@ function heard(m) {
   if (m.k !== 'room') return;
   const first = !R, was = R; R = m; busy = false; invite = '';
   if (first) { store.set('last', m.code + (visit ? visit.pass : '')); history.replaceState(null, '', here()); if (!sound.chosen) sound.calls = isHost(); fit(); }
-  if (m.phase === 'lobby') { panel = panel === 'list' || panel === 'settings' ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
+  if (m.phase === 'lobby') { panel = ['list', 'settings', 'board'].includes(panel) ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
   if (m.sat) setTimeout(() => R && pop('shout sat', R.me, t().sat, 4200), 500); if (m.phase === 'play' && was?.phase === 'play') moved(was.seats, m.seats);
+  if (m.phase === 'end' && m.last && ours() && endOf !== m.last.id) { endOf = m.last.id; if (panel === 'now') panel = null; if (m.last.counts) { B.letters(); B.settle(endOf); } } if (panel === 'now' && was?.v && (was.v.hand !== m.v.hand || was.v.phase !== 'over' && m.v.phase === 'over')) net.send({ k: 'hands' });
   const v = m.v; if (was && was.phase === 'lobby') { panel = null; cache.clear(); fit(); if (L.turned) { $('turn').hidden = false; setTimeout(() => { $('turn').hidden = true; }, 2200); } }
   if (v.q !== asked.q) { asked = { q: v.q, at: Date.now() }; slow = false; choose = null; if (sent !== v.q) sent = -1; } else if (sent === v.q && v.ask) sent = -1;
   if (pick !== null && !(v.seats[m.me].hand || []).includes(pick)) pick = null;
@@ -258,6 +267,13 @@ function mine(a) { const v = R?.v; if (!v || R.paused || resting() || sent === v
 let lock = null; async function stayAwake(on) { try { if (on && !lock && navigator.wakeLock && !document.hidden) { lock = 'asking'; lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } else if (!on && lock?.release) { const l = lock; lock = null; await l.release(); } } catch { lock = null; } }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { wake(); if (screen() === 'table') stayAwake(true); } });
 
+/* ---------- 雀王榜 ---------- */
+// Only for a phone that holds the group's key, at the group's own tables: the key is what opens the record.
+const ours = () => !!fam.key && known() && !visit && (!R || R.rec); let endOf = '';
+// Its pages are steps in the browser's history, so the phone's own "back" goes back one page instead of out of the game.
+const visitNo = Math.random().toString(36).slice(2), mark = () => history.pushState({ bd: B.depth, no: visitNo }, '');
+addEventListener('popstate', e => { if (panel !== 'board') return; B.to(e.state?.no === visitNo ? e.state.bd : 0); if (!B.depth) panel = null; draw(); });
+
 /* ---------- pressing things ---------- */
 const twice = (k, f) => () => { if (sure === k) { sure = ''; f(); } else { sure = k; draw(); setTimeout(() => { if (sure === k) { sure = ''; if (R) draw(); } }, 4000); } };
 function quit() { net?.send({ k: 'leave' }); net?.close(); forget(); home0(); }
@@ -271,12 +287,14 @@ const DO = {
   chow() { const o = R.v.ask, k = kindOf(R.v.claimed.id); if (o.chow.length === 1) return mine({ t: 'chow', pair: o.chow[0] }); choose = o.chow.map(p => ({ a: { t: 'chow', pair: p }, tiles: [...p, k].sort((a, b) => a - b) })); draw(); },
   kong() { const o = R.v.ask; if (!o.throw) return mine({ t: 'kong' }); if (o.kongs.length === 1) return mine({ t: 'kong', k: o.kongs[0].k }); choose = o.kongs.map(g => ({ a: { t: 'kong', k: g.k }, tiles: [g.k] })); draw(); },
   nudge() { net.send({ k: 'nudge' }); asked.at = Date.now(); slow = false; draw(); }, ready() { net.send({ k: 'ready' }); }, again() { net.send({ k: 'again' }); },
+  board() { B.open(); panel = 'board'; mark(); draw(); }, soFar() { B.s.hands = null; panel = 'now'; net?.send({ k: 'hands' }); draw(); },
   menu() { panel = 'menu'; draw(); }, list() { panel = 'list'; draw(); }, pay() { panel = 'pay'; draw(); }, close() { panel = null; sure = ''; draw(); }, endGame: twice('end', () => { net.send({ k: 'end' }); panel = null; }),
   tileSound() { sound.tiles = !sound.tiles; clack(); draw(); }, calls() { sound.calls = !sound.calls; speak('碰', true); draw(); },
 };
 document.addEventListener('click', e => {
   wake(); const b = e.target.closest('button'), d = b?.dataset; if (!b || b.disabled) return;
   if (d.tile) { const id = +d.tile, o = !R.paused && sent !== R.v.q && R.v.ask; if (pick === id && o?.throw) { clack(); return mine({ t: 'throw', id }); } pick = pick === id ? null : id; clack(.25); return draw(); }
+  if (d.b) { if (d.b === 'back') return history.back(); if (d.b === 'open') return DO.board(); const p = B.press(d.b); if (p) { B.push(p); mark(); } return draw(); }
   if (d.opt) return mine(choose[+d.opt].a);
   if (d.set) return net.send({ k: 'set', set: { ...R.set, [d.set]: d.val === 'true' ? true : d.val === 'false' ? false : isNaN(d.val) ? d.val : +d.val } });
   if (d.sit) return net.send({ k: 'sit', seat: +d.sit }); if (d.kick) return net.send({ k: 'kick', seat: +d.kick });

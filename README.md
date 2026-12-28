@@ -17,6 +17,8 @@ Every push to `main` is published by Cloudflare. The game is one Worker: it serv
     npm test           # the rules and the room
     python3 tests/browser/devices.py # every screen at phone, tablet and laptop sizes (needs npm run dev)
     python3 tests/browser/roundend.py # between hands: who is ready and who is still looking
+    python3 tests/browser/boardpages.py # 雀王榜 and its pages at every screen size (needs npm run dev)
+    python3 tests/browser/boardlive.py  # 雀王榜 from the first match to the second, by four phones
     python3 tests/browser/match.py   # a whole match by four phones, with reloads, drops and server restarts
 
 Tile characters: LXGW WenKai TC. Other lettering: Hanken Grotesk, Rozha One. All under the SIL Open Font License 1.1. QR codes: qrcode-generator (MIT). Everything else, including the tiles and the sounds, was made for this game.

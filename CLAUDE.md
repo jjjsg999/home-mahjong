@@ -12,6 +12,7 @@ Hong Kong mahjong for four people on four phones. The rules are agreed in `docs/
 - **Only `view(table, seat)` may leave the server.** It hides the wall and the other hands.
 - `src/record.js`: what is kept of a hand, in two tiers, and `replay()`. `src/family.js`: one family's names, settings and matches in SQL. It lives in the same Durable Object class as the tables, under the name `family:<key>`, and is never cleared.
 - **Computers fill in for people** (`docs/STAND-INS.md`). `src/standin.js` has the two levels; both get only `view()`. In `src/room.js` a seat has `bot` (a computer's own) or `rest` ('self': a break they asked for, 'host': the host let a computer play for someone who dropped). `people`, `enter`, `exit`, `tally` and `results` keep whose points are whose. Computers never play without a person at the table (`alone`). Tests: `tests/unit/standin.test.mjs`, the stress test in `room.test.mjs`, `tests/browser/standins.py`.
+- **雀王榜** (`docs/BOARD.md`): `public/js/board.js` has the rules, `public/js/pages.js` the pages. The guide on the page explains the rules to the players: change it together with them. Tests: `tests/unit/board.test.mjs`, `tests/browser/boardpages.py` (every screen size), `tests/browser/boardlive.py` (real matches).
 - Changing how the strong level judges? Play it against the easy one over thousands of hands before believing it is better: single matches are mostly luck.
 
 ## Fixed

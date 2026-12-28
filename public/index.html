@@ -10,7 +10,7 @@
 <link rel="preload" href="/fonts/kai.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head><body data-screen="home">
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="crown" viewBox="-24 -18 48 33"><path d="M-19 12-22-9-11-1 0-16 11-1 22-9 19 12Z" fill="#f6c453"/><path d="M-19 12 19 12 18 6-18 6Z" fill="#d9962a"/><circle cx="-22" cy="-10" r="2.200" fill="#fff9e8"/><circle cx="0" cy="-15.500" r="2.400" fill="#fff9e8"/><circle cx="22" cy="-10" r="2.200" fill="#fff9e8"/><circle cy="1.500" r="2.800" fill="#a61f2b"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="crown" viewBox="-24 -18 48 33"><path d="M-19 12-22-9-11-1 0-16 11-1 22-9 19 12Z" fill="#f6c453"/><path d="M-19 12 19 12 18 6-18 6Z" fill="#d9962a"/><circle cx="-22" cy="-10" r="2.200" fill="#fff9e8"/><circle cx="0" cy="-15.500" r="2.400" fill="#fff9e8"/><circle cx="22" cy="-10" r="2.200" fill="#fff9e8"/><circle cy="1.500" r="2.800" fill="#a61f2b"/></symbol><symbol id="ingot" viewBox="0 0 48 30"><path d="M2 6C8 13 14 14 18 13A8 7 0 0 1 30 13C34 14 40 13 46 6 47 20 38 28 24 28S1 20 2 6Z" fill="#f0b832"/><path d="M4 13C9 20 16 22 24 22S39 20 44 13C43 22 36 28 24 28S5 22 4 13Z" fill="#cf8d22"/><ellipse cx="24" cy="11" rx="8" ry="5.500" fill="#ffdf85"/></symbol></svg>
 <main id="home">
 <div class="art"><svg viewBox="0 0 400 400" role="img" aria-label="一張麻雀枱，三個人已經坐好，剩下一個空位">
 <defs><pattern id="lat" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M25 0 50 25 25 50 0 25ZM25 12 38 25 25 38 12 25Z" fill="none" stroke="#ffb27a" stroke-opacity=".17" stroke-width="2"/></pattern>
@@ -27,6 +27,7 @@
 <g transform="translate(200 346)"><ellipse cx="4" cy="6" rx="40" ry="39" fill="#3b0509" opacity=".4"/><circle r="38" fill="#e8402f"/><circle r="38" fill="none" stroke="#ff8d78" stroke-width="4"/><circle r="27" fill="none" stroke="#b42a1d" stroke-width="3"/><circle r="6.500" fill="#7c121f"/><use href="#crown" x="-24" y="-17" width="48" height="33"/><circle class="halo" r="47" fill="none" stroke="#f6c453" stroke-width="4" stroke-dasharray="9 9"/></g>
 </svg></div>
 <div class="say"><h1>何家雀王大賽<small data-t="sub"></small></h1><p class="tag" data-t="tag"></p><p id="invite" hidden></p>
+<button id="king" data-a="board" hidden></button>
 <div id="said" role="status"></div>
 <div id="who" role="group" hidden></div>
 <div class="bt"><input id="name" maxlength="12" autocomplete="off" enterkeyhint="go"><button id="joinLink" class="go" data-a="joinLink" hidden></button><button id="openB" class="go" data-a="open"></button><div class="row" id="typed"><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"><button data-a="join" data-t="join"></button></div></div>
