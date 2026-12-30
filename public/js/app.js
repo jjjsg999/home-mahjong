@@ -33,7 +33,7 @@ const t = () => T[lang], pts = n => n.toLocaleString('en');
 const who = p => { const s = R.seats[p]; return !s ? t().empty : s.bot ? t().bots[s.bot] : s.name || (p === R.me ? t().you : t().winds[p]); }, whoYou = p => p === R.me && lang === 'en' ? 'You' : who(p);
 const rel = p => (p - R.me + 4) % 4, isHost = () => R.host === R.me, resting = () => R.phase === 'play' && !!R.seats[R.me].rest;
 put(document);
-const B = makePages({ t, lang: () => lang, esc, tile: (...a) => tile(...a), pts, key: () => fam.key, draw: () => draw(), store, wide: () => screen() === 'table' || innerWidth >= 900 || (innerWidth > innerHeight && innerWidth >= 600) });
+const B = makePages({ t, lang: () => lang, esc, tile: (...a) => tile(...a), pts, key: () => fam.key, draw: () => draw(), store, me: () => guest() ? 0 : me0, rec: () => guest() || !member() || visit ? '' : toggle('coach', t().coach, member().coach), recOn: () => !!member()?.coach, wide: () => screen() === 'table' || innerWidth >= 900 || (innerWidth > innerHeight && innerWidth >= 600) });
 
 /* ---------- fitting the table to the screen ---------- */
 let L = {}; const COLS = 19, ROWS = 6, SPOTS = [];
@@ -255,7 +255,7 @@ function heard(m) {
   if (first) { store.set('last', m.code + (visit ? visit.pass : '')); history.replaceState(null, '', here()); if (!sound.chosen) sound.calls = isHost(); fit(); }
   if (m.phase === 'lobby') { panel = ['list', 'settings', 'board'].includes(panel) ? panel : null; seenEv = null; results = -1; if (!first && was.phase === 'lobby' && m.seats.filter(Boolean).length > was.seats.filter(Boolean).length) clack(.7); return draw(); }
   if (m.sat) setTimeout(() => R && pop('shout sat', R.me, t().sat, 4200), 500); if (m.phase === 'play' && was?.phase === 'play') moved(was.seats, m.seats);
-  if (m.phase === 'end' && m.last && ours() && endOf !== m.last.id) { endOf = m.last.id; if (panel === 'now') panel = null; if (m.last.counts) { B.letters(); B.settle(endOf); } } if (panel === 'now' && was?.v && (was.v.hand !== m.v.hand || was.v.phase !== 'over' && m.v.phase === 'over')) net.send({ k: 'hands' });
+  if (m.phase === 'end' && m.last && ours() && endOf !== m.last.id) { endOf = m.last.id; if (panel === 'now') panel = null; if (m.last.counts) { B.letters(); B.settle(endOf); } B.finish(endOf); } if (panel === 'now' && was?.v && (was.v.hand !== m.v.hand || was.v.phase !== 'over' && m.v.phase === 'over')) net.send({ k: 'hands' });
   const v = m.v; if (was && was.phase === 'lobby') { panel = null; cache.clear(); fit(); if (L.turned) { $('turn').hidden = false; setTimeout(() => { $('turn').hidden = true; }, 2200); } }
   if (v.q !== asked.q) { asked = { q: v.q, at: Date.now() }; slow = false; choose = null; if (sent !== v.q) sent = -1; } else if (sent === v.q && v.ask) sent = -1;
   if (pick !== null && !(v.seats[m.me].hand || []).includes(pick)) pick = null;
@@ -309,7 +309,7 @@ const DO = {
 document.addEventListener('click', e => {
   wake(); const b = e.target.closest('button'), d = b?.dataset; if (!b || b.disabled) return;
   if (d.tile) { const id = +d.tile, o = !R.paused && sent !== R.v.q && R.v.ask; if (pick === id && o?.throw) { clack(); return mine({ t: 'throw', id }); } pick = pick === id ? null : id; clack(.25); return draw(); }
-  if (d.b) { if (d.b === 'back') return history.back(); if (d.b === 'open') return DO.board(); const p = B.press(d.b); if (p) { B.push(p); mark(); } return draw(); }
+  if (d.b) { if (d.b === 'back') return history.back(); if (d.b === 'open') return DO.board(); if (d.b.startsWith('card:')) { B.start(['review', d.b.slice(5)]); panel = 'board'; mark(); return draw(); } const p = B.press(d.b); if (p) { B.push(p); mark(); } return draw(); }
   if (d.opt) return mine(choose[+d.opt].a);
   if (d.set) return net.send({ k: 'set', set: { ...R.set, [d.set]: d.val === 'true' ? true : d.val === 'false' ? false : isNaN(d.val) ? d.val : +d.val } });
   if (d.sit) return net.send({ k: 'sit', seat: +d.sit }); if (d.kick) return net.send({ k: 'kick', seat: +d.kick });
@@ -317,6 +317,7 @@ document.addEventListener('click', e => {
   if (d.take) return connect(said.code, { take: +d.take }); if (d.seat) return connect(said.code, { sit: +d.seat, create: said.code === GROUP }); if (d.cover) return net.send({ k: 'cover', seat: +d.cover });
   DO[d.a]?.();
 });
+document.addEventListener('input', e => { if (e.target.dataset?.play !== undefined) B.slide(+e.target.value); }); document.addEventListener('change', e => { if (e.target.dataset?.play !== undefined) draw(); });
 $('name').addEventListener('input', e => { name = [...e.target.value].slice(0, 12).join(''); store.set('name', name); if (said?.k === 'needName') { said = null; draw(); } });
 $('name').addEventListener('keydown', e => { if (e.key === 'Enter') { e.target.blur(); $('joinLink').hidden ? DO.open() : DO.joinLink(); } });
 $('code').addEventListener('input', e => { const p = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); if (p !== e.target.value) e.target.value = p; });

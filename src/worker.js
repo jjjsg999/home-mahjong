@@ -64,8 +64,9 @@ export class TableRoom extends DurableObject {
   createFamily(names) { return this.book.create(names); }
   setCoach(id, on) { return this.book.setCoach(id, on); }
   sync(members) { return this.book.sync(members); }
+  keepReview(id, n, data) { return this.book.exists ? this.book.keepReview(id, n, data) : null; }
   peek() { return this.room.peek(Date.now()); }
-  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'size' ? b.size() : b.everything() : null; }
+  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'review' ? b.review(id) : what === 'habits' ? b.habits(id) : what === 'size' ? b.size() : b.everything() : null; }
 
   async alarm() {
     if (this.book.exists) return; // a family's record is never cleared away
@@ -90,6 +91,7 @@ async function family(req, env, what, id) {
   }
   const key = req.headers.get('X-Family') || ''; if (!what || !KEY.test(key)) return say({ error: 'key' }, 404);
   if (req.method === 'POST' && what === 'coach') { const text = await req.text(); let b = null; try { b = text.length < 200 && JSON.parse(text); } catch {} const names = b && Number.isInteger(b.member) ? await at(key).setCoach(b.member, b.on === true) : null; return names ? say({ names }) : say({ error: 'none' }, 404); }
+  if (req.method === 'POST' && what === 'review' && id) { const text = await req.text(); let b = null; try { b = text.length < 40000 && JSON.parse(text); } catch {} const kept = b && Number.isInteger(b.n) ? await at(key).keepReview(id, b.n, b.review) : null; return kept ? say(kept) : say({ error: 'review' }, 400); }
   if (req.method !== 'GET' || what === 'coach') return say({ error: 'method' }, 405);
   const found = await at(key).read(what, id); return found ? say(found) : say({ error: 'none' }, 404);
 }
@@ -105,7 +107,7 @@ export class Library extends WorkerEntrypoint {
 
 export default {
   async fetch(req, env) {
-    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
+    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
     if (!m && !api) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
     if (api) return family(req, env, api[1], api[2]);

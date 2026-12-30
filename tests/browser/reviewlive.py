@@ -1,0 +1,45 @@
+# 賽後檢討 from start to finish on a real server: two people and two computers play a match with one switch on, the phone works the review out
+# by itself, the other phone reads the same one, and nobody without the key sees anything.
+# Starts its own server. Run: python3 tests/browser/reviewlive.py [folder for pictures]
+import json, subprocess, sys
+from match import *
+OUT = sys.argv[1] if len(sys.argv) > 1 else None; bad = []
+def ok(what, good, more=''): print('ok  ' if good else 'FAIL', what, '' if good else more, flush=True); good or bad.append(what)
+subprocess.run(['rm', '-rf', '/tmp/hm-state']); srv = server(); code = open(os.path.join(ROOT, 'src/standin.js')).read().replace('../public/js/', '/js/')
+try:
+    with sync_playwright() as p:
+        ph = Phones(p, 780, 360); new = ph.new; shot = lambda x, n: OUT and x.screenshot(path=f'{OUT}/review-{n}.png'); posts = []
+        def prepared(name, hash='', **k): pg = new(name, hash, **k); pg.route('**/test/standin.js', lambda r: r.fulfill(body=code, content_type='text/javascript')); pg.on('request', lambda r: r.method == 'POST' and '/review/' in r.url and posts.append((name, r.url))); return pg
+        ph.new = prepared; ph.make_family(); key = ph.family
+        a = ph.new(NAMES[0]); a.click('[data-a=open]'); a.wait_for_selector('.lob'); b = ph.new(NAMES[1], '#' + a.evaluate('__t.R.code'), viewport={'width': 390, 'height': 760}); b.click('#joinLink'); b.wait_for_selector('.lob') # the second phone is held upright, with the table drawn sideways on it
+        b.evaluate('window.Worker = undefined'); a.click('[data-a=recYes]'); b.click('[data-a=recNo]'); a.wait_for_function('__t.R.seats[__t.R.me].coach'); ph.start(full=False); [pilot(x) for x in ph.pages]
+        [x.wait_for_function("__t.R.phase === 'end'", timeout=300000) for x in ph.pages]; a.wait_for_selector('.rvc', timeout=20000); b.wait_for_selector('.rvc', timeout=20000); ok('after the match the card is there on both phones', True); shot(a, 'working'); early = a.inner_text('.rvc')
+        ok('the other phone, whose switch was off, is told whose review there is: ' + b.inner_text('.rvc .nt1'), NAMES[0] in b.inner_text('.rvc .nt1')); ok('and the board is still beside it', a.locator('.after.slim li').count() == 2)
+        a.wait_for_selector('.rvc .cs', timeout=240000); ok('the phone worked the review out by itself: ' + a.inner_text('.rvc').replace('\n', ' '), '準繩度' in a.inner_text('.rvc')); shot(a, 'card'); a.wait_for_timeout(500); ok('and handed it in once', [x[0] for x in posts] == [NAMES[0]], posts)
+        last = a.evaluate('__t.R.last.id'); d = ph.read('review/' + last); r = d['reviews']; ok('the record has one review, of the person with the switch on', list(r) == ['0'] and d['results'][0]['name'] == NAMES[0], list(r)); ok('no decision of a computer is in it', r['0']['throws'] == sum(1 for h in d['list'] for e in h['full']['log'] if e[0] == h['who'].index(0) and e[1] == 't' and len(e) < 5), r['0']['throws'])
+        a.click('.rvc'); a.wait_for_selector('#sheet .ls'); mine = a.inner_text('#sheet .bd .sheet'); shot(a, 'me'); b.click('.rvc'); b.wait_for_selector('#sheet .cp'); shot(b, 'table'); b.click('#sheet [data-b="who:0"]') if b.locator('#sheet [data-b="who:0"]').count() else (b.click('#sheet [data-b="who:one"]'), b.click('#sheet [data-b="who:0"]')); b.wait_for_selector('#sheet .ls'); theirs = b.inner_text('#sheet .bd .sheet'); ok('the other phone reads the very same review, without working anything out', mine.replace('看我的習慣', '').split() == theirs.replace(f'看{NAMES[0]}的習慣', '').split() and len(posts) == 1, [x for x in __import__('difflib').ndiff(mine.split(), theirs.split()) if x[0] != ' '] + posts)
+        b.click('#sheet [data-b="who:1"]'); b.wait_for_timeout(100); t = b.inner_text('#sheet .bd .sheet'); ok('their own page says why there is none, and has the switch', '沒有開「記錄每一步」' in t and b.locator('#sheet .sw[data-a=coach]').count() == 1, t[:200]); shot(b, 'off'); b.click('#sheet .sw[data-a=coach]'); b.wait_for_selector('#sheet .sw[aria-checked=true]'); ok('turning it on there works', next(n for n in ph.read('names')['names'] if n['name'] == NAMES[1])['coach'])
+        # the replay: every hand to its end, against what the table said
+        a.click('#sheet .bts [data-b^=replay]'); a.wait_for_selector('#sheet .rp'); n = len([h for h in d['list'] if h.get('full')]); good = True; caps = [] # a button for each hand, or in a longer match one step at a time
+        for i in range(n):
+            if i: a.locator('#sheet .hs button').nth(i if n < 6 else 1).click()
+            a.evaluate("() => { const e = document.querySelector('#sheet [data-play]'); e.value = e.max; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }"); caps.append(a.inner_text('#sheet .cap'))
+        want = ['流局' if h['result'].get('draw') else f"{h['result']['faan']} 番" for h in d['list']]; ok(f'the replay reaches the real end of all {n} hands: ' + ' | '.join(caps), good and all(w in c for w, c in zip(want, caps)), want); shot(a, 'replay')
+        for i in range(1 if n < 6 else n - 1): a.locator('#sheet .hs button').first.click()
+        steps = 0
+        while a.locator('#sheet .nx:not(:disabled)').count() and steps < 400: a.click('#sheet .nx'); steps += 1
+        ok(f'step by step too ({steps} steps)', steps > 20 and want[0] in a.inner_text('#sheet .cap')); a.go_back(); a.wait_for_selector('#sheet .ls'); a.go_back(); a.wait_for_selector('.rvc'); ok('back, one page at a time, to the final scores', True)
+        # a real finger on the slider, on the phone that is held upright: the page lies sideways, so along the slider is down the screen
+        b.click('#sheet .bts [data-b^=replay]'); b.wait_for_selector('#sheet .rp'); box = b.evaluate("(() => { const r = document.querySelector('#sheet [data-play]').getBoundingClientRect(); return [r.left + r.width / 2, r.top, r.height]; })()"); was = b.inner_text('#sheet .lf'); f = b.context.new_cdp_session(b); f.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': box[0], 'y': box[1] + 9}]})
+        for i in range(1, 21): f.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': box[0], 'y': box[1] + 9 + box[2] * .5 * i / 20}]}); b.wait_for_timeout(16)
+        half = b.inner_text('#sheet .lf'); f.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); b.wait_for_timeout(100); v, most = b.evaluate("(() => { const e = document.querySelector('#sheet [data-play]'); return [+e.value, +e.max]; })()"); ok(f'a finger drags the slider of a page that lies sideways: step {v} of {most}, {was} to {half}', abs(v / most - .5) < .12 and half != was and b.inner_text('#sheet .lf') == half, [box, v, most]); shot(b, 'replay-upright'); b.go_back(); b.wait_for_selector('#sheet .bts')
+        # from the match page in 雀王榜, on another phone
+        c = ph.b.new_page(viewport={'width': 390, 'height': 760}); c.on('pageerror', lambda e: ph.errs.append('c: ' + str(e))); c.goto(f'{URL}/?test=1#f.{key}'); c.wait_for_selector('#king b'); c.click('#king'); c.click(f'#over [data-b="game:{last}"]'); c.click('#over [data-b^="review:"]'); c.wait_for_selector('#over .ls, #over .cp'); ok('a match page leads to it as well', True); shot(c, 'from-board')
+        # a friend without the key, and a review that is made up
+        ask = "([p, k, o]) => fetch('/api/family/' + p, { headers: { 'X-Family': k }, ...o }).then(r => r.status)"; x = ph.b.new_page(); x.goto(URL); ok('without the key there is nothing to read', [x.evaluate(ask, [q, 'zzzzzzzzzzzz', {}]) for q in ('review/' + last, 'habits/1')] == [404, 404])
+        wrong = x.evaluate(ask, ['review/' + last, key, {'method': 'POST', 'body': json.dumps({'n': 1, 'review': r['0']})}]); ok('a review of someone who was not recorded is refused', wrong == 400, wrong); ok('and so is one that is too long or broken', [x.evaluate(ask, ['review/' + last, key, {'method': 'POST', 'body': q}]) for q in ('x' * 50000, '{"n":0}', 'null')] == [400] * 3); ok('the kept review is still the first one', ph.read('review/' + last)['reviews'] == r)
+        # a stopped match is reviewed too, and one alone with computers
+        a.evaluate('window.__go = true'); b.click('#sheet [data-b=back]'); b.wait_for_selector('.rvc'); a.click('[data-a=again]'); [q.wait_for_selector('.lob') for q in ph.pages]; ph.start(full=False); a.wait_for_function('__t.R.v.hand >= 2', timeout=90000); a.evaluate("__t.net.send({ k: 'end' })"); a.wait_for_selector('.nc', timeout=9000); a.wait_for_selector('.rvc', timeout=20000); a.wait_for_selector('.rvc .cs', timeout=120000); ok('a match that was stopped has a review of the hands that ended', a.locator('.after').count() == 0); shot(a, 'stopped')
+        b.wait_for_selector('.rvc .cs', timeout=120000); ok('and now there are two, the second worked out on a phone that has no background workers', len(ph.read('review/' + a.evaluate('__t.R.last.id'))['reviews']) == 2); ok('no page errors', not ph.errs, ph.errs)
+finally: stop(srv)
+print('\nFAIL ' + '; '.join(bad) if bad else '\nPASS'); sys.exit(1 if bad else 0)
