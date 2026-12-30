@@ -19,7 +19,7 @@ Hong Kong mahjong for four people on four phones. The rules are agreed in `docs/
 - Traditional Chinese is the default. Every new line needs both languages. After adding Chinese shown in the Kai font (titles, buttons, tags), rebuild `public/fonts/kai.woff2` from LXGW WenKai TC Bold.
 - Own artwork only: nothing copied from other mahjong apps.
 - The repository is public: no keys, tokens or private data. **Real family names and the family link never go in here**, not in code, tests, notes or commit messages. They live only in Cloudflare.
-- Two tiers of record. Basic results are always kept. The move-by-move detail is collected only while someone at the table has turned on 教練紀錄 in their own settings; without that, no wall and no moves are stored. Thinking time is kept only for people who turned it on.
+- Two tiers of record. Basic results are always kept. The move-by-move detail is collected only while someone at the table has turned on 記錄每一步 (the waiting room, the ☰ menu or 個人設定; each person is asked once, in the waiting room); without that, no wall and no moves are stored. Thinking time is kept only for people who turned it on. Because one switch keeps all four people's tiles, everyone at the table is told who has it on and whether this hand is being recorded (`live` in the room message). Test: `tests/browser/recording.py`.
 - 包牌 is only about a self-draw (corrected by the family after their first playtest). Off a throw, the thrower pays, always.
 - If a rule change means old hands would no longer replay, raise `RECORD` in `src/record.js` and keep the old way of reading them.
 - Layout must pass `python3 tests/browser/devices.py`: phones, foldables, Galaxy Tab, iPad and laptop.

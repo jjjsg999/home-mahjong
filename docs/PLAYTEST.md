@@ -13,6 +13,6 @@ These cannot be proven by the tests:
 9. **Names:** does everyone find and tap their own name? Try changing from a phone to a tablet in the middle of a hand.
 10. **A friend at the family table:** scan the QR code with a phone that has never had the family link. It should ask for a name, and show no family names.
 11. **A long break:** a match waits up to an hour with every phone locked. After that it is closed and does not count.
-12. **教練紀錄:** whoever wants coaching later must turn it on in 個人設定 before playing. Moves cannot be added afterwards.
+12. **記錄每一步:** whoever wants 賽後檢討 later must turn it on: in the waiting room, or in the ☰ menu during a match (it counts from the next hand). Moves cannot be added afterwards. The ☰ menu says whether this hand is being recorded, and who turned it on.
 13. **Computer players:** start with one or two people. Is 易 easy enough for a beginner, and 強 a fair match? Do they play at a comfortable speed?
 14. **Joining and leaving:** come in while a hand is on, take a break (小休), leave for good. Is it always clear who is playing?

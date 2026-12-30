@@ -8,7 +8,7 @@ import { KEY } from './family.js';
 import { CAPS } from '../public/js/rules.js';
 import { GROUP } from '../public/js/group.js';
 
-export const VERSION = 7;
+export const VERSION = 8;
 export const BEAT = 620;                 // how long a thrown tile lies there before the next player draws
 export const GRACE = 4000;               // a phone may vanish this long (a reload, a lift) before the table stops for it
 export const RATE = 8, BURST = 25;       // messages a second allowed from one phone
@@ -246,7 +246,7 @@ export class Room {
   tell(now) { for (const cid of this.conns.keys()) this.tellOne(cid, now); }
   tellOne(cid, now) {
     const me = this.seatOf(cid); if (me === null) return; const d = this.d, t = d.table;
-    this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, rec: !!d.family, ...(d.code === GROUP ? { pass: d.pass } : {}), seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost, rest: p.rest ?? null, coach: !!p.coach }),
+    this.send(cid, { k: 'room', code: d.code, me, host: this.hostSeat, phase: d.phase, set: d.set, ready: d.ready, paused: this.paused, rec: !!d.family, live: d.hand?.log ? d.hand.coach : null, ...(d.code === GROUP ? { pass: d.pass } : {}), seats: d.seats.map(p => p && { name: p.name, bot: p.bot, here: p.here, lost: p.lost, rest: p.rest ?? null, coach: !!p.coach, m: !!p.m }),
       clock: this.clockAt === null ? null : { left: Math.max(0, this.clockAt - now), of: d.set.clock * 1000 }, v: t ? view(t, me) : null, ...(this.conns.get(cid).sat ? { sat: true } : {}), ...(d.phase === 'end' ? { last: d.last, results: this.results(this.d.done).map(({ m, ...e }) => e) } : {}) }); this.conns.get(cid).sat = false; // sat: they have just taken over a computer's seat
   }
 }
