@@ -7,7 +7,7 @@ import { kindOf, countOf, suitOf, PAY } from '../public/js/rules.js';
 export const LEVELS = ['easy', 'strong'];
 export const standIn = (v, { level = 'easy', set = {} } = {}) => !v.ask ? null : v.ask.win ? { t: 'win' } : level === 'strong' ? strong(v, set) : easy(v, set);
 
-const meldKind = m => Math.min(...m.tiles.map(kindOf)), next = i => (i + 1) % 4;
+export const meldKind = m => Math.min(...m.tiles.map(kindOf)), next = i => (i + 1) % 4;
 // How many of each kind this seat cannot see: not in its hand, not thrown, not laid down.
 function unseen(v) { const u = new Array(34).fill(4), see = id => { const k = kindOf(id); if (k < 34) u[k]--; }; v.seats[v.me].hand.forEach(see); v.thrown.forEach(t => see(t.id)); for (const s of v.seats) for (const m of s.melds) m.tiles.forEach(see); return u; }
 // Could throwing k let p lay down a set that makes the thrower pay for the whole win? u: unseen copies.
@@ -80,7 +80,7 @@ function chances(v, u) {
 }
 const pay = (f, cap) => PAY[Math.max(3, Math.min(f, cap, 13))][0], ENDS = [0, 8, 9, 17, 18, 26, 27, 28, 29, 30, 31, 32, 33];
 const X = [new Float64Array(320), new Float64Array(320)]; // (sets, pair, flag, which suits), while the three suits are put together
-class Mind {
+export class Mind {
   constructor(v, set) {
     this.v = v; this.cap = set.cap ?? 10; this.u = unseen(v); this.w = chances(v, this.u); this.memo = new Map(); const me = v.seats[v.me], f = me.flowers.map(kindOf); this.val = [0, 1, 2, 3].map(i => (i === me.wind ? 1 : 0) + (i === v.round ? 1 : 0)).concat(1, 1, 1);
     this.fl = !set.flowers ? 0 : !f.length ? 1 : [34, 38].reduce((n, b) => n + ([0, 1, 2, 3].every(i => f.includes(b + i)) ? 2 : f.includes(b + me.wind) ? 1 : 0), 0);
@@ -110,7 +110,7 @@ class Mind {
 // How often a throw completes the hand of someone with 0-4 sets laid down, early to late in the hand, and how much more or less likely each kind
 // of tile is. Counted from 90,000 throws in simulated matches.
 const READY = [[0, .0002, .0005, .002], [.0001, .0004, .002, .005], [.0004, .001, .005, .007], [.005, .009, .014, .015], [.035, .035, .035, .035]];
-function danger(v, set, u, k) {
+export function danger(v, set, u, k) {
   const late = Math.max(0, Math.min(3, Math.floor((1 - v.left / 84) * 4))), cap = set.cap ?? 10, honour = k >= 27; let cost = 0;
   for (const p of others(v)) {
     const q = v.seats[p], l = q.melds, kinds = l.map(meldKind), suits = new Set(kinds.filter(x => x < 27).map(suitOf)), theirs = v.thrown.filter(t => t.by === p).map(t => kindOf(t.id));
