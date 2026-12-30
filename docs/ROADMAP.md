@@ -3,6 +3,7 @@
 - [x] **Computer players that fill in for people**, two levels: `STAND-INS.md`. Built 25 December 2026; to be adjusted after the family playtest.
 - [x] **雀王榜**, with a page for each person, every match hand by hand, 本場戰況 in the ☰ menu, and a guide that opens on the page: `BOARD.md`. Built 29 December 2026.
 - [x] **賽後檢討**, from the move-by-move record: one person, the whole table, each key move, the replay and 習慣: `REVIEW.md`. Built 30 December 2026.
+- [x] **留局**: a match that everybody left is kept for 10 days and can be continued; unfinished matches count for points and numbers: `SAVED.md`. Built 30 December 2026.
 
 1. **Family playtest** on real phones, then fixes, above all to the computer players.
 2. **TV screen.**

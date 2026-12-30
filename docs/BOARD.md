@@ -2,7 +2,7 @@
 
 The players read these rules in the guide on the page (`guide` in `public/js/text.js`, both languages). Change the guide and the code together.
 
-- **What counts:** finished matches with two or more real people. The rest is kept, and shown apart as not counting.
+- **What counts:** matches with two or more real people. Finished ones count for places, points and numbers. Unfinished ones count for points and numbers, without places, since the end of 2026 (`SAVED.md`). The rest is kept, and shown apart as not counting.
 - **雀王:** Olympic style: most 1st places, then 2nd, then 3rd, then points. **All time** is the main one: it is what the front page shows and what opens first. 今年 and 本月 start again every 1 January and on the 1st of every month, by the clock of the phone that is looking and by when the match began.
 - **大贏家:** the most points added up. It can be somebody else.
 - **Who competes:** the people on the group's list. Anyone else is a guest: listed apart, never 雀王, but with a place in the matches they play.

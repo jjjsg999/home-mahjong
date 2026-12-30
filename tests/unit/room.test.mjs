@@ -136,9 +136,9 @@ test('the hour goes on counting while the server sleeps or restarts, and a resta
 });
 test('leaving and coming back are both saved', () => { const w = new World(54); w.join('a', 'token-aaaa', { create: 'new' }); w.room.dirty = false; w.room.close('a', w.now); assert.equal(w.room.dirty, true); w.room.dirty = false; w.join('a', 'token-aaaa'); assert.equal(w.room.dirty, true); assert.equal(w.room.d.seats[0].gone, null); });
 test('a phone that is only hidden, with its line still open, is told when the table has gone', () => { const w = new World(55); w.join('a', 'token-aaaa', { create: 'new' }); w.say('a', { k: 'away' }); w.pass(RELEASE); w.say('a', { k: 'back' }); assert.ok(last(w.phones.a, 'none')); assert.equal(w.room.empty, true); });
-test('a match that was let go is recorded as unfinished, and its finished hands are kept', () => {
+test('a match that was let go is recorded as unfinished with its finished hands, and put away with the one that was cut short', () => {
   const w = new Ours(56); for (const [c, m] of [['a', 1], ['b', 2], ['c', 3], ['d', 4]]) w.come(c, m); w.say('a', { k: 'start' }); w.hand(); for (const c of 'abcd') w.say(c, { k: 'ready' }); quitters(w, 'abcd'); w.pass(RELEASE); w.room.tick(w.now);
-  assert.deepEqual(w.room.d.out.map(e => e.k), ['start', 'hand', 'hand', 'end']); assert.ok(w.room.d.out[1].basic.result); assert.equal(w.room.d.out[2].basic.result, null, 'the hand that was cut short'); assert.equal(w.room.d.out.at(-1).finished, false); assert.ok(w.room.d.out.every(e => e.f === OURS)); assert.equal(w.room.d.match, null);
+  assert.deepEqual(w.room.d.out.map(e => e.k), ['start', 'hand', 'end', 'save']); assert.ok(w.room.d.out[1].basic.result); assert.equal(w.room.d.out[2].finished, false); assert.equal(w.room.d.out[3].data.table.hand, 2); assert.ok(w.room.d.out.every(e => e.f === OURS)); assert.equal(w.room.d.match, null);
 });
 test("a friend with the pass from the QR code: in for this sitting only, never as one of the group, and never with its key", () => {
   const w = new Ours(61), guest = (cid, pass, more = {}) => w.join(cid, `token-${cid.repeat(4)}`, { pass, ...more }); assert.ok(last(guest('x', 'aaaaaaaa', { create: true }), 'none'), 'nobody has opened the table');

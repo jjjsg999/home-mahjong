@@ -27,7 +27,7 @@ for by in (1, 2, 3): # a crowded table, late in the hand, with every kind of cla
 # the end of a round: someone still looking, then only me, then a crowded one with long names, flowers, a break and someone who dropped
 ROUND = {'looking': "m.ready = [0, 3]; m.v.q += 21; return m", 'onlyme': "m.ready = [1, 2, 3]; m.v.q += 22; return m",
   'crowded': "m.ready = [3]; m.v.q += 23; const name = '樂樂樂樂樂樂樂樂樂樂樂樂'; m.seats.forEach(s => s.name = name); m.seats[1].lost = true; m.seats[1].here = false; m.seats[2].rest = 'self'; const f = m.v.seats[0].flowers[0] & ~3; m.v.seats.forEach((s, i) => { s.flowers = i === 1 ? Array(7).fill(m.v.seats[0].flowers[0]) : s.flowers; }); m.v.scores = [12345, 11952, 12000, 12000]; m.v.result.pay = [1536, -1536, 0, 0]; return m"}
-MENU = {'menu-off': "m.rec = true; m.seats[0].m = true; return m", 'menu-on': "m.rec = true; m.live = [0]; m.seats[0].m = m.seats[0].coach = true; return m", 'menu-full': "m.rec = true; m.live = [0, 1, 2, 3]; m.seats.forEach(s => { s.name = '樂樂樂樂樂樂樂樂樂樂樂樂'; s.m = s.coach = true; }); return m"}
+MENU = {'menu-off': "m.rec = m.keep = true; m.seats[0].m = true; return m", 'menu-on': "m.rec = m.keep = true; m.live = [0]; m.seats[0].m = m.seats[0].coach = true; return m", 'menu-full': "m.rec = m.keep = true; m.live = [0, 1, 2, 3]; m.seats.forEach(s => { s.name = '樂樂樂樂樂樂樂樂樂樂樂樂'; s.m = s.coach = true; }); return m"}
 fails = 0
 with sync_playwright() as p:
     ph = Phones(p, 393, 660); ph.make_family()

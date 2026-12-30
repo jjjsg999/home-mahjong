@@ -30,7 +30,12 @@ export class TableRoom extends DurableObject {
     this.ctx.acceptWebSocket(server); server.serializeAttachment({ cid, seat: null, id: null, at: Date.now(), code, room }); this.lines.set(cid, server);
     return new Response(null, { status: 101, webSocket: client });
   }
-  async webSocketMessage(ws, raw) { const a = ws.deserializeAttachment(); if (!a) return; const proven = this.room.d.code === GROUP && await this.belongs(raw); this.room.message(a.cid, raw, Date.now(), proven); await this.settle(); }
+  async webSocketMessage(ws, raw) { const a = ws.deserializeAttachment(); if (!a) return; const proven = this.room.d.code === GROUP && await this.belongs(raw); this.room.message(a.cid, raw, Date.now(), proven); if (this.room.wanted) await this.reopen(); await this.settle(); }
+  // A match that was put away comes back from the record. If the table has moved on meanwhile, it goes straight back.
+  async reopen() {
+    const r = this.room, w = r.wanted; r.wanted = null; const book = this.family(r.d.family); let s = null; try { s = await book.lend(w.id, w.m); } catch (e) { console.log('not lent:', e?.message); }
+    if (s && !r.restore(JSON.parse(s), Date.now())) { s = null; await book.giveBack(w.id); } if (!s) r.send(w.cid, { k: 'noSave' });
+  }
   // A group's own table is found by a hash of the group's key, so the key can be checked against the table's own address.
   async belongs(raw) {
     if (typeof raw !== 'string' || raw.length > 600 || !raw.includes('"join"')) return false; let key; try { key = JSON.parse(raw).family; } catch { return false; }
@@ -64,9 +69,11 @@ export class TableRoom extends DurableObject {
   createFamily(names) { return this.book.create(names); }
   setCoach(id, on) { return this.book.setCoach(id, on); }
   sync(members) { return this.book.sync(members); }
+  lend(id, member) { return this.book.lend(id, member); }
+  giveBack(id) { return this.book.giveBack(id); }
   keepReview(id, n, data) { return this.book.exists ? this.book.keepReview(id, n, data) : null; }
   peek() { return this.room.peek(Date.now()); }
-  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'review' ? b.review(id) : what === 'habits' ? b.habits(id) : what === 'size' ? b.size() : b.everything() : null; }
+  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'review' ? b.review(id) : what === 'habits' ? b.habits(id) : what === 'saves' ? b.saves(id) : what === 'size' ? b.size() : b.everything() : null; }
 
   async alarm() {
     if (this.book.exists) return; // a family's record is never cleared away
@@ -107,7 +114,7 @@ export class Library extends WorkerEntrypoint {
 
 export default {
   async fetch(req, env) {
-    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
+    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|saves|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
     if (!m && !api) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
     if (api) return family(req, env, api[1], api[2]);

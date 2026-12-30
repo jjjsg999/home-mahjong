@@ -37,10 +37,10 @@ test('a replay can show what one player could see at each decision', () => {
 });
 test('nothing of the record or the family key ever reaches a phone', () => { const w = new World(9); w.four(); w.hand(); const all = w.sent.join(''); assert.ok(!all.includes(FAM) && !all.includes('"wall"') && !all.includes('"log"') && !all.includes('token-')); assert.equal(w.got.a.rec, true); });
 test('a table without a family is not recorded', () => { const w = new World(10); [...'abcd'].forEach((c, i) => w.join(c, i, { family: undefined, member: undefined, ...(i ? {} : { create: 'new' }) })); w.say('a', { k: 'start' }); w.hand(); assert.equal(w.room.d.out.length, 0); assert.equal(w.got.a.rec, false); });
-test('solo play and matches ended early are kept but do not count', () => {
+test('solo play is kept but does not count; a match the host ended early counts without places', () => {
   const f = new Family(store()); f.create(NAMES);
   const w = new World(11); w.join('a', 0, { create: 'new' }); w.say('a', { k: 'start' }); w.match(); f.keep(w.room.d.out); let [m] = f.matches(); assert.equal(m.finished, true); assert.equal(m.people, 1); assert.equal(m.counts, false); f.match(m.id).list.forEach(b => same(b.full, m.rules));
-  const x = new World(12); x.now = 9e6; x.four(); x.hand(); for (const c of 'abcd') x.say(c, { k: 'ready' }); x.pass(3000); x.say('a', { k: 'end' }); f.keep(x.room.d.out); [m] = f.matches(); assert.equal(m.finished, false); assert.equal(m.counts, false); assert.equal(m.hands, 2); assert.equal(f.match(m.id).list[1].result, null);
+  const x = new World(12); x.now = 9e6; x.four(); x.hand(); for (const c of 'abcd') x.say(c, { k: 'ready' }); x.pass(3000); x.say('a', { k: 'end' }); f.keep(x.room.d.out); [m] = f.matches(); assert.equal(m.finished, false); assert.equal(m.counts, true); assert.equal(m.saved, null); assert.ok(m.results.every(p => p.place === null)); assert.equal(m.hands, 2); assert.equal(f.match(m.id).list[1].result, null);
 });
 test('time spent waiting for a dropped phone is not counted as thinking', () => {
   const w = new World(13); w.four(); const c = 'abcd'[w.room.d.table.turn], other = 'abcd'[(w.room.d.table.turn + 1) % 4]; w.now += 2000; w.room.close(other, w.now); w.pass(GRACE + 10); w.pass(600000); w.join(other, 'abcd'.indexOf(other)); w.now += 1000; const v = w.got[c].v; w.say(c, { k: 'act', q: v.q, a: standIn(v) }); const ds = w.room.d.hand.log[0][3]; assert.ok(ds > 25 && ds < 80, String(ds));

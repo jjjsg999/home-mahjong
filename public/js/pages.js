@@ -7,19 +7,22 @@ import { seated } from './judge.js';
 // c: what app.js lends: t(), lang(), esc, tile, pts, key() (the group's key), draw(), wide() (two columns?), store
 export function makePages(c) {
   const { esc, tile, pts } = c, b = () => c.t().b, zh = () => c.lang() === 'zh';
-  const s = { board: null, people: null, games: {}, bad: false, trail: [], period: 'all', by: 'place', all: false, guide: false, hands: null, scrolls: {} };
+  const s = { board: null, people: null, saves: null, saver: 0, games: {}, bad: false, trail: [], period: 'all', by: 'place', all: false, guide: false, hands: null, scrolls: {} };
   let king = null; try { king = JSON.parse(c.store.get('king', 'null')); } catch {}
 
   // ---------- fetching ----------
   const api = async path => { const r = await fetch('/api/family/' + path, { headers: { 'X-Family': c.key() }, cache: 'no-store' }); if (!r.ok) throw r.status; return r.json(); };
-  let asked = ''; const ownOnly = () => { if (c.key() !== asked) { asked = c.key(); s.board = s.people = null; s.games = {}; s.bad = false; rv.clear(); } }; // never another group's results
+  let asked = ''; const ownOnly = () => { if (c.key() !== asked) { asked = c.key(); s.board = s.people = s.saves = null; s.games = {}; s.bad = false; rv.clear(); } }; // never another group's results
   async function load() {
     const key = c.key(); ownOnly(); if (!key) return;
     try { const d = await api('board'); if (key !== c.key()) return; s.board = d; s.bad = false; const k = standings(d).king; king = k && { of: key, name: k.name }; c.store.set('king', JSON.stringify(king)); } catch { if (!s.board) s.bad = true; } c.draw();
   }
   const more = async (path, put) => { const key = c.key(); try { const d = await api(path); if (key !== c.key()) return; put(d); s.bad = false; } catch { s.bad = true; } c.draw(); };
+  // 留局: the matches this person can continue.
+  async function loadSaves() { const key = c.key(), me = c.me(); ownOnly(); if (s.saver !== me) { s.saver = me; s.saves = null; } if (!key || !me) return; try { const d = await api('saves/' + me); if (key !== c.key() || me !== c.me()) return; s.saves = d.list; c.draw(); } catch {} }
+  const kept = () => { ownOnly(); return s.saver === c.me() && s.saves || []; };
   // The match that has just ended reaches the record a moment later than it reaches the phones.
-  async function settle(id) { for (let i = 0; i < 10; i++) { await load(); if (s.board?.matches.some(m => m.id === id && (m.finished || !m.counts) && m.results.length)) return; await new Promise(r => setTimeout(r, 700)); } }
+  async function settle(id, finished = true) { for (let i = 0; i < 10; i++) { await load(); if (s.board?.matches.some(m => m.id === id && m.results.length && !m.on && (m.finished || !finished))) return; await new Promise(r => setTimeout(r, 700)); } }
 
   // ---------- small pieces ----------
   const signed = n => (n > 0 ? '+' : n < 0 ? '−' : '') + pts(Math.abs(n)), money = n => `<span class="${n > 0 ? 'plus' : n < 0 ? 'minus' : ''}">${signed(n)}</span>`;
@@ -51,14 +54,16 @@ export function makePages(c) {
     const from = since(s.period), st = standings(s.board, { by: s.by, since: from }), l = counted.filter(m => m.at >= from), show = s.all ? l : l.slice(0, 3);
     const row = p => `<tr><td class="rk">${p.rank}</td><th scope="row"><button data-b="person:${esc(p.key)}"><span class="nm2${[...p.name].length > 4 ? ' long' : [...p.name].length > 3 ? ' mid' : ''}">${esc(p.name)}</span>${p.key === st.king?.key ? crown() : ''}${p.key === st.rich?.key ? ingot() : ''}</button></th>${[0, 1, 2].map(i => `<td class="g">${p.g[i]}</td>`).join('')}<td class="n">${p.m}</td><td class="p">${money(p.pts)}</td></tr>`;
     const head = `<thead><tr><th></th><th scope="col">${b().name}</th>${[1, 2, 3].map(i => `<th scope="col">${coin(i)}</th>`).join('')}<th scope="col">${b().games}</th><th scope="col">${b().points}</th></tr></thead>`;
-    return page('board', `${bar(b().title)}${seg([['all', b().all], ['year', b().year], ['month', b().month]], s.period, 'period')}${st.king ? `<div class="two2"><div>${big(st.king.name, b().king, crown(), 'first')}<p>${b().tally(st.king.g)}</p></div><div>${big(st.rich.name, b().rich, ingot(), 'second')}<p>${signed(st.rich.pts)}</p></div></div>` : `<p class="none1">${b().noneYet}</p>`}`,
+    return page('board', `${bar(b().title)}${seg([['all', b().all], ['year', b().year], ['month', b().month]], s.period, 'period')}${st.king ? `<div class="two2"><div>${big(st.king.name, b().king, crown(), 'first')}<p>${b().tally(st.king.g)}</p></div><div>${big(st.rich.name, b().rich, ingot(), 'second')}<p>${signed(st.rich.pts)}</p></div></div>` : `<p class="none1">${l.length ? b().noKing : b().noneYet}</p>`}`,
       `${st.family.length ? `${seg([['place', b().byPlace], ['money', b().byMoney]], s.by, 'by')}<table class="rank by-${s.by}">${head}<tbody>${st.family.map(row).join('')}</tbody></table>` : ''}<p class="rule">${s.by === 'place' ? b().rulePlace : b().ruleMoney}</p>
       <div class="howto"><button class="how" data-b="guide" aria-expanded="${s.guide}"><span>${b().how}</span><i></i></button>${s.guide ? guide() : ''}</div>
       ${st.guests.length ? `<section class="guests"><h2>${b().guests}<small>${b().guestsNote}</small></h2><table class="rank by-${s.by}"><tbody>${st.guests.map(row).join('')}</tbody></table></section>` : ''}
       ${l.length ? `<section class="ms"><h2>${b().recent}</h2>${show.map(card).join('')}${show.length < l.length ? `<button class="line2" data-b="all">${b().seeAll(l.length)}</button>` : ''}</section>` : ''}${cutLink}`);
   }
+  // A match that was not finished says so: put away, being played again now, or stopped for good.
+  const tag = m => m.finished || !m.results.length ? '' : `<em class="tg ${m.saved ? 'sv' : ''}">${m.on ? b().tagOn : m.saved ? b().tagSaved : b().tagCut}</em>`;
   const guide = () => `<div class="guide">${b().guide.map(([h, p, eg]) => `<h3>${h}</h3><p>${p}</p>${eg ? `<p class="eg">${eg}</p>` : ''}`).join('')}</div>`;
-  const card = m => `<button class="mc" data-b="game:${m.id}"><span class="when"><span>${day(m.at)} ${hour(m.at)}</span><span>${b().hands(m.hands)}</span></span><span class="who4">${byPlace(m.results).map(r => `<span><b class="pl">${r.place ? b().coins[r.place - 1] : '–'}</b><span class="nm">${esc(nameOf(r))}</span>${money(r.pts)}</span>`).join('')}</span></button>`;
+  const card = m => `<button class="mc" data-b="game:${m.id}"><span class="when"><span>${day(m.at)} ${hour(m.at)}</span><span>${tag(m)}${b().hands(m.hands)}</span></span><span class="who4">${byPlace(m.results).map(r => `<span><b class="pl">${r.place ? b().coins[r.place - 1] : '–'}</b><span class="nm">${esc(nameOf(r))}</span>${money(r.pts)}</span>`).join('')}</span></button>`;
   const cut = () => page('cut', bar(b().cutTitle), s.board ? `<p class="rule">${b().cutNote}</p><section class="ms">${s.board.matches.filter(m => !m.counts && m.results.length).map(card).join('')}</section>` : wait());
 
   // ---------- one person ----------
@@ -83,30 +88,37 @@ export function makePages(c) {
     const g = s.games[id]; if (!g) return page('g' + id, bar(b().game), wait(), 'green');
     const left = -g.results.reduce((n, r) => n + r.pts, 0), cpu = g.results.length < 4 || left !== 0;
     const who = whoIn(g);
-    return page('g' + id, `${bar(day(g.at))}<p class="sub">${hour(g.at)}${zh() ? '，' : ', '}${b().hands(g.list.length)}${g.counts ? '' : `<br>${g.finished ? b().alone : b().notDone}`}</p>${seats([...byPlace(g.results).map(r => [coin(r.place), nameOf(r), r.pts, r.place === 1 ? 'top1' : '']), ...(cpu ? [['<b class="coin c4">…</b>', c.t().computers, left, 'cpu1']] : [])])}${g.moves ? `<button class="go" data-b="review:${id}.">${c.t().r.title}</button>` : ''}`, `<h2>${b().byHand}</h2><ol class="hands">${g.list.map(h => hand(h, who(h))).join('')}</ol>`, 'green');
+    return page('g' + id, `${bar(day(g.at))}<p class="sub">${hour(g.at)}${zh() ? '，' : ', '}${b().hands(g.list.length)}${g.finished && g.counts ? '' : `<br>${g.on ? b().onNow : g.finished || g.results.length < 2 ? b().alone : !g.counts ? b().notDone : g.saved ? b().savedDone : b().partDone}`}</p>${seats([...byPlace(g.results).map(r => [coin(r.place), nameOf(r), r.pts, r.place === 1 ? 'top1' : '']), ...(cpu ? [['<b class="coin c4">…</b>', c.t().computers, left, 'cpu1']] : [])])}${g.moves ? `<button class="go" data-b="review:${id}.">${c.t().r.title}</button>` : ''}`, `<h2>${b().byHand}</h2><ol class="hands">${g.list.map(h => hand(h, who(h))).join('')}</ol>`, 'green');
   }
   // rows: [mark, name, points] for each seat, from the table itself
   const now = (rows, title) => page('now', `<div class="bar3 one"><h1>${b().now}</h1></div><p class="sub">${title}</p>${seats(rows)}<button class="go" data-a="close">${b().backTable}</button>`, s.hands?.length ? `<ol class="hands">${[...s.hands].reverse().map(h => hand(h, i => h.bot[i] ? c.t().bots[h.bot[i]] : h.who[i] || c.t().winds[i])).join('')}</ol>` : `<p class="rule">${s.hands ? b().noHands : b().loading}</p>`, 'green');
+
+  // ---------- 留局 ----------
+  function saves() {
+    const l = kept(), left = u => Math.max(1, Math.ceil((u - Date.now()) / 864e5)), can = c.canContinue();
+    return page('saves', `${bar(b().savesTitle)}<p class="nte">${b().savesNote}</p>`, !l.length ? (s.saves ? `<p class="rule">${b().savesNone}</p>` : wait()) : `${can ? '' : `<p class="rule">${b().hostPicks}</p>`}${l.map(m => `<article class="kp"><p class="when"><span>${day(m.at)} ${hour(m.at)}</span><b>${b().daysLeft(left(m.until))}</b></p><h2>${b().soFarNo(m.round, m.no, m.hands)}</h2>
+      <p class="who4">${[...m.who].sort((x, y) => y.pts - x.pts).map(p => `<span><span class="nm">${esc((p.m && s.board?.names.find(n => n.id === p.m)?.name) || p.name)}</span>${p.pts ? money(p.pts) : '<span>0</span>'}</span>`).join('')}${m.bots ? `<span><span class="nm">${b().withBots(m.bots)}</span></span>` : ''}</p><button class="go" data-b="cont:${m.id}" ${can ? '' : 'disabled'}>${b().cont}</button></article>`).join('')}<p class="rule">${b().savesWho}</p>`, 'sv1');
+  }
 
   // ---------- after a match ----------
   function after(last) { ownOnly(); const a = rv.card(last), z = standing(last, !!a); return a || z ? `<div class="sd2 ${a && z ? 'both' : ''}">${a}${z}</div>` : ''; }
   function standing(last, slim) {
     if (!last || !s.board || !s.board.matches.some(m => m.id === last.id && m.counts)) return ''; const x = changes(s.board, last.id); if (!x.rows.length) return '';
-    const played = new Set(s.board.matches.find(m => m.id === last.id).results.map(keyOf)), rows = (x.rows.length > 5 ? x.rows.filter(p => p.rank === 1 || played.has(p.key)) : x.rows).slice(0, 5), news = x.first ? b().firstKing(esc(x.king.name)) : x.newKing ? b().newKing(esc(x.king.name)) : x.newRich ? b().newRich(esc(x.rich.name), signed(x.rich.pts)) : b().sameKing(esc(x.king.name));
+    const played = new Set(s.board.matches.find(m => m.id === last.id).results.map(keyOf)), rows = (x.rows.length > 5 ? x.rows.filter(p => p.rank === 1 || played.has(p.key)) : x.rows).slice(0, 5), news = !x.king ? b().noKing : x.first ? b().firstKing(esc(x.king.name)) : x.newKing ? b().newKing(esc(x.king.name)) : x.newRich ? b().newRich(esc(x.rich.name), signed(x.rich.pts)) : b().sameKing(esc(x.king.name));
     // Beside the card of 賽後檢討 there is room for the rank and what changed, not for the medals.
-    if (slim) return `<section class="bd after slim"><div class="spread"><h2>${b().title}</h2><button data-b="open">${b().seeBoard} ›</button></div><ol class="four4">${rows.slice(0, 4).map(p => `<li><b>${p.rank}</b><strong>${esc(p.name)}</strong>${p.key === x.king.key ? `<small class="k">${b().king}</small>` : p.up > 0 ? `<small class="up">▲ ${b().up(p.up)}</small>` : p.up < 0 ? `<small class="dn">▼ ${b().down(-p.up)}</small>` : `<small>${p.up === null && !x.first ? b().fresh : b().same}</small>`}</li>`).join('')}</ol>${x.first || x.newKing || x.newRich ? `<p class="news">${news}</p>` : ''}</section>`;
-    return `<section class="bd after"><div class="spread"><h2>${b().title}</h2><button data-b="open">${b().seeBoard} ›</button></div><table class="rank by-place"><thead><tr><th></th><th></th>${[1, 2, 3].map(i => `<th scope="col">${coin(i)}</th>`).join('')}</tr></thead><tbody>${rows.map(p => `<tr><td class="rk">${p.rank}</td><th scope="row"><span class="nmw"><span class="nm">${esc(p.name)}</span>${p.key === x.king.key ? crown() : ''}${p.up > 0 ? `<i class="mv up">▲ ${b().up(p.up)}</i>` : p.up < 0 ? `<i class="mv dn">▼ ${b().down(-p.up)}</i>` : p.up === null && !x.first ? `<i class="mv up">${b().fresh}</i>` : ''}</span></th>${[0, 1, 2].map(i => `<td class="g">${p.g[i]}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="news">${news}</p></section>`;
+    if (slim) return `<section class="bd after slim"><div class="spread"><h2>${b().title}</h2><button data-b="open">${b().seeBoard} ›</button></div><ol class="four4">${rows.slice(0, 4).map(p => `<li><b>${p.rank}</b><strong>${esc(p.name)}</strong>${p.key === x.king?.key ? `<small class="k">${b().king}</small>` : p.up > 0 ? `<small class="up">▲ ${b().up(p.up)}</small>` : p.up < 0 ? `<small class="dn">▼ ${b().down(-p.up)}</small>` : `<small>${p.up === null && !x.first ? b().fresh : b().same}</small>`}</li>`).join('')}</ol>${x.first || x.newKing || x.newRich ? `<p class="news">${news}</p>` : ''}</section>`;
+    return `<section class="bd after"><div class="spread"><h2>${b().title}</h2><button data-b="open">${b().seeBoard} ›</button></div><table class="rank by-place"><thead><tr><th></th><th></th>${[1, 2, 3].map(i => `<th scope="col">${coin(i)}</th>`).join('')}</tr></thead><tbody>${rows.map(p => `<tr><td class="rk">${p.rank}</td><th scope="row"><span class="nmw"><span class="nm">${esc(p.name)}</span>${p.key === x.king?.key ? crown() : ''}${p.up > 0 ? `<i class="mv up">▲ ${b().up(p.up)}</i>` : p.up < 0 ? `<i class="mv dn">▼ ${b().down(-p.up)}</i>` : p.up === null && !x.first ? `<i class="mv up">${b().fresh}</i>` : ''}</span></th>${[0, 1, 2].map(i => `<td class="g">${p.g[i]}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="news">${news}</p></section>`;
   }
 
   // ---------- moving between pages ----------
-  const view = () => { ownOnly(); const at = s.trail.at(-1) || ['board']; return at[0] === 'person' ? person(at[1]) : at[0] === 'game' ? game(at[1]) : at[0] === 'cut' ? cut() : rv.view[at[0]] ? rv.view[at[0]](at[1]) : board(); };
-  const get = ([k, id]) => { if (k === 'person' && !s.people) more('people', d => { s.people = d.people; }); if (k === 'game' && !s.games[id]) more('game/' + id, d => { s.games[id] = d; }); rv.get(); };
+  const view = () => { ownOnly(); const at = s.trail.at(-1) || ['board']; return at[0] === 'person' ? person(at[1]) : at[0] === 'game' ? game(at[1]) : at[0] === 'cut' ? cut() : at[0] === 'saves' ? saves() : rv.view[at[0]] ? rv.view[at[0]](at[1]) : board(); };
+  const get = ([k, id]) => { if (k === 'person' && !s.people) more('people', d => { s.people = d.people; }); if (k === 'game' && !s.games[id]) more('game/' + id, d => { s.games[id] = d; }); if (k === 'saves') loadSaves(); rv.get(); };
   let names = false; const letters = () => { if (names) return; names = true; const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '/fonts/names.css'; document.head.append(l); }; // for the names on the big tiles
-  const fresh = p => { const id = { person: 'p', game: 'g', review: 'rv', moment: 'mv', habits: 'hb', board: 'board', cut: 'cut' }[p[0]] + (p[1] ?? ''); for (const x in s.scrolls) if (x === id || (p[0] === 'review' && x.startsWith('rv'))) delete s.scrolls[x]; };
-  return { s, load, settle, view, now, after, letters, finish: rv.finish, slide: rv.slide, get depth() { return s.trail.length; }, king: () => king?.of === c.key() ? king.name : null, get ready() { ownOnly(); return !!s.board; },
+  const fresh = p => { const id = { person: 'p', game: 'g', review: 'rv', moment: 'mv', habits: 'hb', board: 'board', cut: 'cut', saves: 'saves' }[p[0]] + (p[1] ?? ''); for (const x in s.scrolls) if (x === id || (p[0] === 'review' && x.startsWith('rv'))) delete s.scrolls[x]; };
+  return { s, load, settle, loadSaves, kept, view, now, after, letters, finish: rv.finish, slide: rv.slide, get depth() { return s.trail.length; }, king: () => king?.of === c.key() ? king.name : null, get ready() { ownOnly(); return !!s.board; },
     push(p) { s.trail.push(p); fresh(p); get(p); },
     to(n) { s.trail.length = Math.min(n, s.trail.length); },
-    open() { s.trail = []; s.scrolls = {}; s.people = null; s.all = false; letters(); this.push(['board']); load(); },
+    open() { s.trail = []; s.scrolls = {}; s.people = null; s.all = false; s.games = {}; rv.stale(); letters(); this.push(['board']); load(); },
     // Straight to one page, with nothing before it: the card after a match.
     start(p) { s.trail = []; s.people = null; letters(); this.push(p); load(); },
     // What a button on these pages does. Returns the page to go to, if it leads to another one.

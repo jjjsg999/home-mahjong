@@ -36,7 +36,7 @@ export function makeReview(k) {
   // One at a time, in a worker; on a browser that has none, in small slices on the page.
   const jobs = [], done = {}; let busy = null, worker = null, plain = false; const keyOf = (id, n) => `${id}.${n}`, share = (id, n) => done[keyOf(id, n)] ?? 0;
   const show = j => { for (const e of document.querySelectorAll(`[data-job="${j.key}"] i`)) e.style.width = Math.max(3, done[j.key] * 100) + '%'; };
-  function want(id, n) { const m = s.rev[id], key = keyOf(id, n); if (!m || rev(m, n) || !recorded(m, n) || busy?.key === key || jobs.some(j => j.key === key) || done[key] === 'bad') return; jobs.push({ key, id, n, of: c.key() }); next(); }
+  function want(id, n) { const m = s.rev[id], key = keyOf(id, n); if (!m || m.on || rev(m, n) || !recorded(m, n) || busy?.key === key || jobs.some(j => j.key === key) || done[key] === 'bad') return; jobs.push({ key, id, n, of: c.key() }); next(); }
   function next() {
     if (busy || !jobs.length) return; const j = busy = jobs.shift(), m = s.rev[j.id]; if (!m || j.of !== c.key()) { busy = null; return next(); } done[j.key] = 0; const { reviews, ...bare } = m;
     const end = x => { if (busy !== j) return; busy = null; if (x) keep(j, x); else { done[j.key] = 'bad'; c.draw(); } next(); }, tell = p => { done[j.key] = p.done / p.of; show(j); };
@@ -61,7 +61,7 @@ export function makeReview(k) {
     } catch { s.bad = true; } c.draw();
   }
   // Right after a match: the record is a moment behind the phones, and this phone starts with its own person's review.
-  async function finish(id) { const key = c.key(); for (let i = 0; i < 10 && key === c.key(); i++) { try { const m = await api('review/' + id); if (key !== c.key()) return; if (m.ended && m.results.length) { s.rev[id] = m; const n = me(m); if (n !== undefined) want(id, n); return c.draw(); } } catch {} await new Promise(z => setTimeout(z, 700)); } }
+  async function finish(id) { const key = c.key(); s.hab = {}; delete s.games[id]; for (const x in tapes) if (x.startsWith(id)) delete tapes[x]; for (let i = 0; i < 10 && key === c.key(); i++) { try { const m = await api('review/' + id); if (key !== c.key()) return; if (m.ended && m.results.length) { s.rev[id] = m; const n = me(m); if (n !== undefined) want(id, n); return c.draw(); } } catch {} await new Promise(z => setTimeout(z, 700)); } }
 
   // ---------- small pieces ----------
   const progress = (id, n) => `<div class="jb" data-job="${keyOf(id, n)}" role="progressbar" aria-label="${r().working}"><i style="width:${Math.max(3, share(id, n) * 100)}%"></i></div>`, sec = (h, body, cls = '') => `<section class="${cls}"><h2>${h}</h2>${body}</section>`;
@@ -124,7 +124,8 @@ export function makeReview(k) {
       <div class="bts"><button class="go" data-b="replay:${id}.${m.list.find(h => h.full && h.result).n}.0.${me(m) ?? ''}">${r().replay(moves(m))}</button><p class="rule">${r().onlyThrows}</p></div>`;
   }
   const top3 = m => { const l = won(m).slice(0, 3); return sec(l.length > 1 ? r().bestWins : r().bestWin, l.length ? l.map((h, i) => winCard(m, h, i + 1)).join('') : `<p class="box">${r().noWins}</p>`, 'w3'); };
-  function review(v) { const [id, n0] = v.split('.'), m = s.rev[id]; if (!m) return page('rv' + v, bar(r().title), wait(), 'rv'); const n = n0 === '' ? first(m) : n0 === 'all' ? 'all' : +n0; return page(`rv${id}.${n}`, head(id, m, n), n === 'all' ? table(id, m) : person(id, m, n), 'rv'); }
+  // A match that is being continued right now is not looked into.
+  function review(v) { const [id, n0] = v.split('.'), m = s.rev[id]; if (!m || m.on) return page('rv' + v, bar(r().title), m ? `<p class="box">${r().onNow}</p>` : wait(), 'rv'); const n = n0 === '' ? first(m) : n0 === 'all' ? 'all' : +n0; return page(`rv${id}.${n}`, head(id, m, n), n === 'all' ? table(id, m) : person(id, m, n), 'rv'); }
 
   // ---------- one move ----------
   const tapes = {}; // the steps of a recorded hand, with the table before each: [{e: the entry, or null at the end, s: its number in the record, t}]. Passes are left out.
@@ -187,7 +188,9 @@ export function makeReview(k) {
     return `<section class="bd rvw"><button class="rvc" data-b="card:${m.id}.${to}">${open}${going ? `<span class="nt1">${r().card.working}</span>${progress(m.id, n)}` : `<span class="nt1">${r().card.others(m.results.filter(p => recorded(m, p.n)).map(p => esc(nameOf(p))).join(c.t().and))}</span>`}</button></section>`;
   }
 
-  return { get, finish, card, slide, clear() { s.rev = {}; s.hab = {}; for (const x in tapes) delete tapes[x]; jobs.length = 0; }, view: { review, moment, replay: play, habits },
+  return { get, finish, card, slide, clear() { s.rev = {}; s.hab = {}; for (const x in tapes) delete tapes[x]; jobs.length = 0; },
+    stale() { s.hab = {}; for (const [id, m] of Object.entries(s.rev)) if (!m.finished) delete s.rev[id]; }, // an unfinished match may have gone on since
+    view: { review, moment, replay: play, habits },
     // Buttons that change the open page without leading to another one. True if it was one of these.
     press(b, v) {
       if (b === 'who') { const [id] = at()[1].split('.'), m = s.rev[id]; at()[1] = `${id}.${v === 'one' ? me(m) ?? m.results.find(x => recorded(m, x.n))?.n ?? m.results[0].n : v}`; get(); return true; }
