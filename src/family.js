@@ -3,10 +3,14 @@
 import { sound, mine, JUDGE } from '../public/js/judge.js';
 import { SAVED_DAYS } from '../public/js/group.js';
 export const SAVED = SAVED_DAYS * 86_400_000, LENT = 60_000; // how long a match can be continued, and how long a table has to say that it has it
-export const KEY = /^[a-z0-9]{12}$/, LIMIT = 5e9; // what Cloudflare's free plan stores for the whole account
+export const KEY = /^[a-z0-9]{12}$/, LIMIT = 1e9; // what one group's record may hold on Cloudflare's free plan
+export const HIGH = .8, LOW = .7, STEP = 40; // docs/SPACE.md: from HIGH of LIMIT on, moves are cleared until LOW, at most STEP matches at a time. The app says so from LOW on.
+const DIGEST = 1, SPAN = 30 * 86_400_000, DAY = 86_400_000; // raise DIGEST when line() changes: the short list is then made again
 const NAMES_MAX = 12, SYNC_MAX = 40, clean = t => [...String(t ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim()].slice(0, 12).join('');
+// The best hand of all: the most faan, then the most before the cap.
+const better = (r, best) => !best || r.faan > best.faan || (r.faan === best.faan && r.raw >= best.raw);
 export class Family {
-  constructor(sql) { this.sql = sql; }
+  constructor(sql, limit = LIMIT) { this.sql = sql; this.limit = limit; } // limit: in bytes; the variable RECORD_LIMIT of the Worker changes it, for a bigger plan or a test
   all(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
   get exists() { return this.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'member'").length > 0; }
   create(names) {
@@ -58,24 +62,61 @@ export class Family {
   get select() { this.stops(); return `SELECT match.*, (SELECT COUNT(*) FROM hand WHERE hand.match = match.id) AS hands, (SELECT COUNT(*) FROM hand WHERE hand.match = match.id AND json_extract(basic, '$.result') IS NOT NULL) AS done,
     (SELECT COUNT(*) FROM stopped WHERE stopped.match = match.id) AS part, (SELECT at FROM stopped WHERE stopped.match = match.id AND data IS NOT NULL) AS kept FROM match`; }
   matches() { return this.all(this.select + ' ORDER BY at DESC').map(m => this.shape(m)); }
-  match(id) { const m = this.all(this.select + ' WHERE id = ?', String(id))[0]; return m ? { ...this.shape(m), list: this.all('SELECT basic, full FROM hand WHERE match = ? ORDER BY n', m.id).map(h => ({ ...JSON.parse(h.basic), full: h.full && JSON.parse(h.full) })) } : null; }
+  match(id) { const m = this.all(this.select + ' WHERE id = ?', String(id))[0]; return m ? { ...this.shape(m), list: this.hands(m.id) } : null; }
+  // was: the moves of this hand were kept once, for these seats, and cleared since to make room.
+  hands(id) { const was = this.was(id); return this.all('SELECT basic, full FROM hand WHERE match = ? ORDER BY n', id).map(h => { const x = JSON.parse(h.basic); return { ...x, full: h.full && JSON.parse(h.full), ...(!h.full && was[x.n] ? { was: was[x.n] } : {}) }; }); }
+  // ---- the short list ----
+  // Everything that 雀王榜, 習慣 and the storage page need from a match, in one line. The lines of 30 days share one row, so that opening a page reads
+  // a few rows however long the history is (Cloudflare counts every row that is read). Triggers in the database note which matches have changed,
+  // and only those lines are made again. That works for changes made by the version before this one too, which knows nothing of the list.
+  extras() {
+    if (this.extra) return; this.results(); this.stops(); this.reviews();
+    for (const q of ['note (k TEXT PRIMARY KEY, v TEXT NOT NULL)', 'digest (k INTEGER PRIMARY KEY, data TEXT NOT NULL)', 'stale (match TEXT PRIMARY KEY) WITHOUT ROWID', 'used (match TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID', 'cleared (match TEXT PRIMARY KEY, at INTEGER NOT NULL, coach TEXT NOT NULL)']) this.sql.exec('CREATE TABLE IF NOT EXISTS ' + q);
+    for (const [t, id] of [['match', 'id'], ['hand', 'match'], ['result', 'match'], ['stopped', 'match']]) for (const on of ['INSERT', 'UPDATE']) this.sql.exec(`CREATE TRIGGER IF NOT EXISTS stale_${t}_${on.toLowerCase()} AFTER ${on} ON ${t} BEGIN INSERT OR IGNORE INTO stale (match) VALUES (NEW.${id}); END`);
+    if (this.note('digest') !== String(DIGEST)) { this.sql.exec('DELETE FROM digest'); this.sql.exec('INSERT OR IGNORE INTO stale (match) SELECT id FROM match'); this.note('digest', DIGEST); } this.extra = true;
+  }
+  note(k, v) { if (v === undefined) return this.all('SELECT v FROM note WHERE k = ?', k)[0]?.v; this.sql.exec('INSERT OR REPLACE INTO note (k, v) VALUES (?, ?)', k, String(v)); }
+  // Every match in short, the latest first.
+  short() {
+    this.extras(); const todo = this.all('SELECT match FROM stale').map(r => r.match);
+    if (todo.length) { const by = new Map(); for (const id of todo) { const l = this.line(id), k = l && Math.floor(l.at / SPAN); if (l) by.set(k, [...(by.get(k) ?? []), l]); }
+      for (const [k, l] of by) { const old = this.all('SELECT data FROM digest WHERE k = ?', k)[0]; this.sql.exec('INSERT OR REPLACE INTO digest (k, data) VALUES (?, ?)', k, JSON.stringify({ ...(old && JSON.parse(old.data)), ...Object.fromEntries(l.map(x => [x.id, x])) })); } this.sql.exec('DELETE FROM stale'); }
+    return this.all('SELECT data FROM digest ORDER BY k DESC').flatMap(r => Object.values(JSON.parse(r.data))).sort((a, b) => b.at - a.at);
+  }
+  // rec: for each person, how many of their hands have (or had) their moves kept. moves, bytes: what is kept now. play: how each person played.
+  line(id) {
+    const row = this.all(this.select + ' WHERE id = ?', id)[0]; if (!row) return null; const m = this.shape(row), was = this.was(id), out = { id, at: m.at, ended: m.ended, finished: m.finished, counts: m.counts, kept: row.kept, hands: m.hands, results: m.results.map(({ n, m, name, pts, played, place }) => ({ n, m, name, pts, played, place })), moves: 0, bytes: 0, gone: Object.keys(was).length, rec: {}, play: {} };
+    const seated = m.seats.map((s, i) => s.bot ? -1 : m.seats.slice(0, i).filter(x => !x.bot).length), key = n => { const r = m.results.find(r => r.n === n); return r && (r.m ? 'm' + r.m : 'n' + r.name); };
+    for (const x of this.all("SELECT basic, LENGTH(full) AS bytes, json_extract(full, '$.coach') AS coach FROM hand WHERE match = ? ORDER BY n", id)) {
+      const h = JSON.parse(x.basic), r = h.result, coach = x.coach ? JSON.parse(x.coach) : was[h.n]; if (x.bytes) { out.moves++; out.bytes += x.bytes; } if (!r) continue; // stopped in the middle
+      if (h.who) for (const i of coach ?? []) if (h.who[i] >= 0) out.rec[h.who[i]] = (out.rec[h.who[i]] || 0) + 1;
+      // How each person plays. A hand is theirs only if no computer made any of its decisions for them.
+      for (let i = 0; i < 4; i++) { const k = (h.who ?? seated)[i] >= 0 && !h.cpu?.[i] && key((h.who ?? seated)[i]); if (!k) continue; const p = out.play[k] ??= { hands: 0, wins: 0, self: 0, threw: 0, faan: 0, best: null }; p.hands++;
+        if (r.winner === i) { p.wins++; p.faan += r.faan; if (r.self) p.self++; if (better(r, p.best)) p.best = { n: h.n, faan: r.faan, raw: r.raw }; } else if (r.from === i) p.threw++; } }
+    return out;
+  }
+  until(l) { return !l.finished && l.kept && l.kept + SAVED > Date.now() ? l.kept + SAVED : null; }
   // ---- 雀王榜 ----
-  // Every match in short; the page works out the rankings (public/js/board.js).
-  board() { return { names: this.names().map(({ id, name }) => ({ id, name })), matches: this.matches().map(({ id, at, finished, counts, on, saved, hands, results }) => ({ id, at, finished, counts, on, saved, hands, results: results.map(({ m, name, pts, place }) => ({ m, name, pts, place })) })) }; }
+  // Every match in short; the page works out the rankings (public/js/board.js). space: how much of the room is used, and whether that is worth a word.
+  board() { const matches = this.short().map(l => ({ id: l.id, at: l.at, finished: l.finished, counts: l.counts, on: l.ended === null, saved: this.until(l), hands: l.hands, results: l.results.map(({ m, name, pts, place }) => ({ m, name, pts, place })) })), used = this.sql.databaseSize / this.limit; return { names: this.names().map(({ id, name }) => ({ id, name })), matches, space: { used: Math.round(used * 100), tell: used >= LOW } }; }
   // One match, hand by hand, as it was shown at the table. The coaching detail stays out: it holds everyone's tiles.
-  game(id) { const m = this.match(id); if (!m) return null; const { list, rules, scores, ...rest } = m; return { ...rest, moves: list.filter(h => h.full && h.result).length, list: list.map(({ full, ...h }) => h) }; }
-  // How each person plays, over the matches that count. A hand is theirs only if no computer made any of its decisions for them.
+  game(id) { const m = this.match(id); if (!m) return null; this.touch(id); const { list, rules, scores, ...rest } = m; return { ...rest, moves: list.filter(h => (h.full || h.was) && h.result).length, list: list.map(({ full, was, ...h }) => h) }; }
+  // How each person plays, over the matches that count.
   people() {
-    const all = {}; for (const m of this.matches()) { if (!m.counts) continue; const seated = m.seats.map((s, i) => s.bot ? -1 : m.seats.slice(0, i).filter(x => !x.bot).length), key = n => { const r = m.results.find(r => r.n === n); return r && (r.m ? 'm' + r.m : 'n' + r.name); };
-      for (const row of this.all('SELECT basic FROM hand WHERE match = ? ORDER BY n', m.id)) { const h = JSON.parse(row.basic), r = h.result; if (!r) continue; // stopped in the middle
-        for (let i = 0; i < 4; i++) { const k = (h.who ?? seated)[i] >= 0 && !h.cpu?.[i] && key((h.who ?? seated)[i]); if (!k) continue; const p = all[k] ??= { hands: 0, wins: 0, self: 0, threw: 0, faan: 0, best: null }; p.hands++;
-          if (r.winner === i) { p.wins++; p.faan += r.faan; if (r.self) p.self++; if (!p.best || r.faan > p.best.result.faan || (r.faan === p.best.result.faan && r.raw >= p.best.result.raw)) p.best = { match: m.id, at: m.at, n: h.n, result: r }; } else if (r.from === i) p.threw++; } } }
-    for (const p of Object.values(all)) if (p.best) { const { from, winner, pay, liable, why, ...r } = p.best.result; p.best.result = r; } return { people: all };
+    const all = {}; for (const l of this.short()) if (l.counts) for (const [k, x] of Object.entries(l.play)) { const p = all[k] ??= { hands: 0, wins: 0, self: 0, threw: 0, faan: 0, best: null }; for (const y of ['hands', 'wins', 'self', 'threw', 'faan']) p[y] += x[y]; if (x.best && better(x.best, p.best)) p.best = { match: l.id, at: l.at, ...x.best }; }
+    for (const p of Object.values(all)) if (p.best) { const { match, at, n } = p.best, { from, winner, pay, liable, why, ...result } = JSON.parse(this.all('SELECT basic FROM hand WHERE match = ? AND n = ?', match, n)[0].basic).result; p.best = { match, at, n, result }; } return { people: all };
+  }
+  // ---- the spreadsheet (public/js/sheet.js) ----
+  // Without a number: which months there are. With one: its matches and how every hand ended, as the match pages show it. No moves, and no tiles.
+  sheet(k) {
+    if (k === undefined) { this.short(); return { spans: this.all('SELECT k FROM digest ORDER BY k').map(r => r.k) }; } this.extras(); const d = this.all('SELECT data FROM digest WHERE k = ?', +k)[0]; if (!d) return null;
+    return { matches: Object.values(JSON.parse(d.data)).filter(l => l.results.length).sort((a, b) => a.at - b.at).map(l => { const m = this.all('SELECT seats, rules FROM match WHERE id = ?', l.id)[0]; return { id: l.id, at: l.at, ended: l.ended, finished: l.finished, counts: l.counts, on: l.ended === null, saved: this.until(l), cap: JSON.parse(m.rules).cap ?? null, seats: JSON.parse(m.seats), results: l.results,
+      list: this.all('SELECT basic FROM hand WHERE match = ? ORDER BY n', l.id).map(r => { const { n, at, round, dealer, again, who, cpu, bot, result } = JSON.parse(r.basic); return { n, at, round, dealer, again, who, bot, result: result && !result.draw ? { winner: result.winner, self: result.self, from: result.from, raw: result.raw, faan: result.faan, lines: result.lines, pay: result.pay, liable: result.liable } : result }; }) }; }) };
   }
   // ---- 留局 ----
   // One line for each match that stopped before its end. n: which stop it was (a match can be put away more than once; room.js counts them).
   // back: that save has been continued. data: the whole table, hidden tiles included. It leaves this place only through lend(), to a table, never to a phone.
-  stops() { this.sql.exec('CREATE TABLE IF NOT EXISTS stopped (match TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL, back INTEGER NOT NULL DEFAULT 0, lent INTEGER, info TEXT, data TEXT)'); }
+  stops() { this.sql.exec('CREATE TABLE IF NOT EXISTS stopped (match TEXT PRIMARY KEY, n INTEGER NOT NULL, at INTEGER NOT NULL, back INTEGER NOT NULL DEFAULT 0, lent INTEGER, info TEXT, data TEXT)'); this.sql.exec('CREATE INDEX IF NOT EXISTS stopped_kept ON stopped (at) WHERE data IS NOT NULL'); }
   // False if this stop is old news: the table may tell the same thing twice, even after the match has gone on somewhere else.
   stop(e) { const had = this.all('SELECT n, back FROM stopped WHERE match = ?', e.match)[0]; if (had && (had.n > e.part || (had.n === e.part && had.back))) return false; if (!had || had.n < e.part) this.sql.exec('INSERT OR REPLACE INTO stopped (match, n, at) VALUES (?, ?, ?)', e.match, e.part, e.at); return true; }
   // What this person can continue. Ten days after it was put away, a match is only a line in the record.
@@ -93,18 +134,35 @@ export class Family {
   // A match that was continued has more hands than its first review knew, so that one no longer fits and is worked out again.
   judged(m) { this.reviews(); return Object.fromEntries(this.all('SELECT n, data FROM review WHERE match = ? AND v = ?', m.id, JUDGE).map(r => [r.n, JSON.parse(r.data)]).filter(([n, r]) => r.luck.length === m.list.length && r.hands === mine(m, n).length)); }
   // One match with every move of the hands that were recorded, and the reviews there are so far.
-  review(id) { const m = this.match(id); return m && { ...m, reviews: this.judged(m) }; }
+  review(id) { const m = this.match(id); if (m) this.touch(id); return m && { ...m, reviews: this.judged(m) }; }
   // Only for a match and a person that are in the record, and only for someone whose own switch was on. Everything in it is checked first.
   keepReview(id, n, data) { const m = this.match(id), r = m?.ended && sound(data, m, n); if (!r) return null; if (!this.judged(m)[n]) this.sql.exec('INSERT OR REPLACE INTO review (match, n, v, data) VALUES (?, ?, ?, ?)', m.id, n, JUDGE, JSON.stringify(r)); return { review: this.judged(m)[n] }; }
   // 習慣: the latest matches in which this person was recorded, with the reviews there are, and how many hands of theirs were recorded in all.
   habits(member, most = 12) {
     if (!Number.isInteger(+member)) return null;
-    this.reviews(); const l = [], part = {}; let hands = 0; for (const r of this.all('SELECT match, n, m, pts, place FROM result WHERE m = ? AND EXISTS (SELECT 1 FROM match WHERE id = result.match AND ended IS NOT NULL)', +member)) (part[r.match] ??= []).push(r);
-    for (const h of this.all("SELECT match, json_extract(basic, '$.who') AS who, json_extract(full, '$.coach') AS coach FROM hand WHERE full IS NOT NULL AND json_extract(basic, '$.result') IS NOT NULL")) for (const p of part[h.match] ?? []) if (h.who && JSON.parse(h.coach).includes(JSON.parse(h.who).indexOf(p.n))) { p.hands = (p.hands || 0) + 1; hands++; }
-    for (const [id, ps] of Object.entries(part)) for (const p of ps) if (p.hands) l.push({ id, at: this.all('SELECT at FROM match WHERE id = ?', id)[0].at, n: p.n, pts: p.pts, place: p.place, hands: p.hands });
-    return { hands, matches: l.sort((a, b) => b.at - a.at).slice(0, most).map(x => ({ ...x, review: this.judged(this.match(x.id))[x.n] ?? null })) };
+    const l = []; let hands = 0; for (const x of this.short()) if (x.ended !== null) for (const p of x.results) if (p.m === +member && x.rec[p.n]) { hands += x.rec[p.n]; l.push([x, { id: x.id, at: x.at, n: p.n, pts: p.pts, place: p.place, hands: x.rec[p.n] }]); }
+    const matches = []; for (const [x, y] of l) { if (matches.length === most) break; const review = this.judged(this.match(x.id))[y.n] ?? null; if (review || !x.gone) matches.push({ ...y, review }); } return { hands, matches }; // cleared before anybody had its review: there is nothing left to work out
+  }
+  // ---- room (docs/SPACE.md) ----
+  was(id) { this.sql.exec('CREATE TABLE IF NOT EXISTS cleared (match TEXT PRIMARY KEY, at INTEGER NOT NULL, coach TEXT NOT NULL)'); const r = this.all('SELECT coach FROM cleared WHERE match = ?', id)[0]; return r ? JSON.parse(r.coach) : {}; }
+  // Somebody opened this match. Once a day is enough to know which ones are used.
+  touch(id, now = Date.now()) { this.extras(); if (now - (this.all('SELECT at FROM used WHERE match = ?', id)[0]?.at ?? 0) > DAY) this.sql.exec('INSERT OR REPLACE INTO used (match, at) VALUES (?, ?)', id, now); }
+  // Clears the moves of the matches that nobody has opened for the longest time, once the record is nearly full. Results, 雀王榜 and finished reviews are
+  // never cleared, nor anything of a match that is being played, that can still be continued, or that ended or was opened within a day. force: there was no room left at all. Returns how many were cleared.
+  // What is cleared cannot be brought back, so if it does not make room (which would be a fault), it stops for good and leaves the rest alone.
+  tidy(force = false, limit = this.limit) {
+    if (!this.exists) return 0; this.extras(); const size = () => this.sql.databaseSize, at = this.note('tidy'), busy = at === 'on'; if (at === 'stuck') return 0;
+    if (!force && size() < (busy ? LOW : HIGH) * limit) { if (busy) this.note('tidy', 'off'); return 0; } if (!busy && !force) this.note('tidy', 'on');
+    const seen = new Map(this.all('SELECT match, at FROM used').map(r => [r.match, r.at])), last = l => Math.max(l.ended, seen.get(l.id) ?? 0), all = this.short(), before = size(); let n = 0, bytes = 0;
+    for (const x of all.filter(l => l.moves && l.ended !== null && !this.until(l) && Date.now() - last(l) > DAY).sort((a, b) => last(a) - last(b) || a.at - b.at).slice(0, STEP)) {
+      if (!force && size() < LOW * limit) break; this.clear(x.id); n++; bytes += x.bytes; if (n >= 8 && before - size() < bytes / 4) { this.note('tidy', 'stuck'); break; } } return n;
+  }
+  clear(id, now = Date.now()) {
+    const l = this.all("SELECT n, json_extract(full, '$.coach') AS coach FROM hand WHERE match = ? AND full IS NOT NULL", id); if (!l.length) return; const was = this.was(id); for (const h of l) was[h.n] = JSON.parse(h.coach ?? '[]');
+    // Written again as new rows: rows that only become shorter stay where they are, and leave their pages half empty.
+    this.sql.exec('INSERT OR REPLACE INTO hand (match, n, at, basic, full) SELECT match, n, at, basic, NULL FROM hand WHERE match = ?', id); this.sql.exec('INSERT OR REPLACE INTO cleared (match, at, coach) VALUES (?, ?, ?)', id, now, JSON.stringify(was));
   }
   // How much room the record takes. bytes is the whole database as Cloudflare counts it; full is the coaching part of the text in it.
-  size() { const s = this.all('SELECT (SELECT COUNT(*) FROM match) AS matches, COUNT(*) AS hands, COUNT(full) AS coached, COALESCE(SUM(LENGTH(full)), 0) AS full FROM hand')[0]; return { bytes: this.sql.databaseSize, limit: LIMIT, ...s }; }
+  size() { const l = this.short(), sum = f => l.reduce((n, x) => n + f(x), 0); return { bytes: this.sql.databaseSize, limit: this.limit, matches: l.length, hands: sum(x => x.hands), coached: sum(x => x.moves), full: sum(x => x.bytes), cleared: l.filter(x => x.gone).length, tell: this.sql.databaseSize / this.limit >= LOW }; }
   everything() { return { names: this.names(), matches: this.matches().map(m => this.match(m.id)) }; }
 }

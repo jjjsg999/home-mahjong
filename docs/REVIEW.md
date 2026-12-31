@@ -24,6 +24,7 @@ Pages that open after a match: from the card at 埋單, a match in 雀王榜, or
 - On the phone, in a worker (`judge-worker.js`), or in small slices on the page where there are no workers. About 1 second a hand on a slow computer.
 - After a match each phone reviews its own person and hands it in: `POST /api/family/review/<match>`. The server checks every field (`sound()`), only takes it for people who were recorded, and keeps the first one, so that everybody reads the same. It lies in a table of its own (`review`), so the version before can still read the record.
 - Reviews that nobody has worked out yet are worked out by whichever phone opens the page.
+- When the storage is nearly full, the moves of the least used matches are cleared (`SPACE.md`). Their finished reviews stay, without the picture of the table and the replay.
 - **Changed how it judges?** Raise `JUDGE`. Old reviews are then worked out again when they are opened.
 
 ## How far to trust it

@@ -103,11 +103,13 @@ function reason(t, v, set, took, alt, good, w0, w1, w2) {
 // nothing of theirs was recorded while their own switch was on.
 // who had each seat in a hand, by their number in the match; -1 is a computer. The first matches in the record do not say, but in those nobody changed seats.
 export const seated = (m, h) => h.who ?? m.seats.map((x, i) => x.bot ? -1 : m.seats.slice(0, i).filter(y => !y.bot).length);
-export const mine = (m, n) => m.list.map((h, i) => ({ h, i, seat: seated(m, h).indexOf(n) })).filter(x => x.seat >= 0 && x.h.full && x.h.result && x.h.full.coach?.includes(x.seat));
+// The hands that were recorded for this person. h.was: the moves have been cleared since to make room (docs/SPACE.md); a finished review stays, but nothing can be worked out any more.
+export const mine = (m, n) => m.list.map((h, i) => ({ h, i, seat: seated(m, h).indexOf(n) })).filter(x => x.seat >= 0 && x.h.result && (x.h.full?.coach ?? x.h.was)?.includes(x.seat));
+export const gone = m => m.list.some(h => h.was);
 const tally = () => ({ hands: 0, wins: 0, self: 0, faan: 0, threw: 0, seen: 0, ready: 0, at: 0, won: 0 }); // seen: hands with their moves. ready: of those, how many came to wait for a tile, at: the turns that took, won: and then won
 const ended = (p, r, seat) => { p.hands++; if (r.winner === seat) { p.wins++; p.faan += r.faan; if (r.self) p.self++; } else if (r.from === seat) p.threw++; };
 export function* review(m, n) {
-  const l = mine(m, n); if (!l.length) return null;
+  const l = mine(m, n); if (!l.length || gone(m)) return null;
   const out = { v: JUDGE, hands: l.length, throws: 0, good: 0, bril: 0, bad: 0, blun: 0, moments: [], luck: m.list.map(() => null), lucky: null, claims: 0, think: null, out: null, me: tally(), others: tally() }, look = [];
   for (const [at, { h, i, seat }] of l.entries()) {
     const steps = []; let step = 0; replay(h.full, m.rules, (t, e) => { if (e) steps.push([copyFor(t), e, step]); step++; });
@@ -141,7 +143,7 @@ export function* review(m, n) {
 // A review comes from a phone, so the server takes nothing on trust: only what a review can hold, about hands that are in the record.
 // Returns a clean copy, or null.
 export function sound(r, m, n) {
-  if (!r || typeof r !== 'object' || r.v !== JUDGE || !Number.isInteger(n)) return null; const l = mine(m, n); if (r.hands !== l.length || !l.length) return null; let ok = true;
+  if (!r || typeof r !== 'object' || r.v !== JUDGE || !Number.isInteger(n)) return null; const l = mine(m, n); if (r.hands !== l.length || !l.length || gone(m)) return null; let ok = true;
   const int = (x, lo = 0, hi = 9999) => { if (Number.isInteger(x) && x >= lo && x <= hi) return x; ok = false; return 0; }, list = (x, most) => { if (Array.isArray(x) && x.length <= most) return x; ok = false; return []; }, kind = x => int(x, 0, 33), hand = x => { const h = l.find(z => z.h.n === x); if (!h) ok = false; return h ? x : 0; }, pts = x => int(x, -9999, 9999), wait = x => list(x, 13).map(w => [kind(w?.[0]), int(w?.[1], 1, 4), int(w?.[2], 0, 13)]), counts = x => Object.fromEntries(Object.keys(tally()).map(k => [k, int(x?.[k])]));
   const why = y => { const o = { y: WHYS.includes(y?.y) ? y.y : (ok = false, '') }; for (const k of ['n', 'f', 'n2', 'f2', 'c']) if (y?.[k] !== undefined) o[k] = int(y[k], 0, 136); if (y?.w !== undefined) o.w = list(y.w, 13).map(kind); for (const k of ['p', 'suit']) if (y?.[k] !== undefined) o[k] = int(y[k], 0, 3); if (y?.drew !== undefined) o.drew = !!y.drew; return o; };
   const out = { v: JUDGE, hands: l.length, throws: int(r.throws), good: int(r.good), bril: int(r.bril), bad: int(r.bad), blun: int(r.blun), moments: list(r.moments, MOST).map(x => ({ h: hand(x?.h), s: int(x?.s, 0, (l.find(z => z.h.n === x?.h)?.h.full.log.length ?? 0) - 1), turn: int(x?.turn, 1, 99), left: int(x?.left, 0, 144), lab: ['bril', 'bad', 'blun'].includes(x?.lab) ? x.lab : (ok = false, 'bad'), took: kind(x?.took), alt: kind(x?.alt), d: pts(x?.d), avg: list(x?.avg, 2).map(pts), win: list(x?.win, 2).map(z => int(z, 0, 100)), w1: wait(x?.w1), w2: wait(x?.w2), why: why(x?.why) })),

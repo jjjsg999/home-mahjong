@@ -22,6 +22,8 @@ Every push to `main` is published by Cloudflare. The game is one Worker: it serv
     python3 tests/browser/boardlive.py  # 雀王榜 from the first match to the second, by four phones
     python3 tests/browser/reviewpages.py # 賽後檢討 and its pages at every screen size (needs npm run dev)
     python3 tests/browser/reviewlive.py # 賽後檢討 after a real match: worked out by one phone, read by another
+    python3 tests/browser/spacepages.py # storage, download and cleared matches at every screen size (needs npm run dev)
+    python3 tests/browser/spacelive.py # a nearly full record clears itself, and the spreadsheet, on a real server (needs pip install openpyxl)
     python3 tests/browser/savedlive.py # 留局: a match put away and continued, on a real server
     python3 tests/browser/match.py   # a whole match by four phones, with reloads, drops and server restarts
 

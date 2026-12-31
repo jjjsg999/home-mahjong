@@ -33,7 +33,7 @@ const t = () => T[lang], pts = n => n.toLocaleString('en');
 const who = p => { const s = R.seats[p]; return !s ? t().empty : s.bot ? t().bots[s.bot] : s.name || (p === R.me ? t().you : t().winds[p]); }, whoYou = p => p === R.me && lang === 'en' ? 'You' : who(p);
 const rel = p => (p - R.me + 4) % 4, isHost = () => R.host === R.me, resting = () => R.phase === 'play' && !!R.seats[R.me].rest;
 put(document);
-const B = makePages({ t, lang: () => lang, esc, tile: (...a) => tile(...a), pts, key: () => fam.key, draw: () => draw(), store, me: () => guest() ? 0 : me0, rec: () => guest() || !member() || visit ? '' : toggle('coach', t().coach, member().coach), recOn: () => !!member()?.coach, canContinue: () => !R || (R.phase === 'lobby' && isHost()), wide: () => screen() === 'table' || innerWidth >= 900 || (innerWidth > innerHeight && innerWidth >= 600) });
+const B = makePages({ t, sheet: { button: cls => sheetButton(cls, 'data-b'), get: () => getSheet() }, lang: () => lang, esc, tile: (...a) => tile(...a), pts, key: () => fam.key, draw: () => draw(), store, me: () => guest() ? 0 : me0, rec: () => guest() || !member() || visit ? '' : toggle('coach', t().coach, member().coach), recOn: () => !!member()?.coach, canContinue: () => !R || (R.phase === 'lobby' && isHost()), wide: () => screen() === 'table' || innerWidth >= 900 || (innerWidth > innerHeight && innerWidth >= 600) });
 
 /* ---------- fitting the table to the screen ---------- */
 let L = {}; const COLS = 19, ROWS = 6, SPOTS = [];
@@ -194,8 +194,20 @@ function home() {
   over();
 }
 // Personal settings, opened from the home page or the waiting room. Coaching goes with the person's name, the rest with this device.
-let size = null; const room = n => n < 1e6 ? `${Math.max(1, Math.round(n / 1000)).toLocaleString('en')} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+let size = null; const room = n => n >= 1e9 ? `${n / 1e9} GB` : n < 1e6 ? `${Math.max(1, Math.round(n / 1000)).toLocaleString('en')} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
 async function loadSize() { size = null; if (!fam.key) return; try { const r = await fetch('/api/family/size', { headers: { 'X-Family': fam.key }, cache: 'no-store' }); if (r.ok) { size = await r.json(); if (panel === 'settings') draw(); } } catch {} }
+// The results as a spreadsheet. A phone hands it to its own sharing sheet (Files, Excel, WhatsApp), which must follow a tap closely: if making the
+// file took too long for that, the button turns into one that hands it over.
+let dl = null; const sheetButton = (cls, at) => `<button class="${cls}" ${at}="sheet" ${dl === 'busy' ? 'disabled' : ''}>${dl === 'busy' ? t().x.busy : dl === 'bad' ? t().x.bad : dl ? t().x.give : t().x.get}</button>`;
+async function getSheet() {
+  if (dl === 'busy' || !fam.key) return; const key = fam.key; if (dl?.key === key) return giveSheet(); dl = 'busy'; draw();
+  try { const X = await import('./sheet.js'), api = async p => { const r = await fetch('/api/family/' + p, { headers: { 'X-Family': key }, cache: 'no-store' }); if (!r.ok) throw r.status; return r.json(); }, d = new Date(), two = n => String(n).padStart(2, '0'); const blob = await X.xlsx(X.tables(await X.collect(api), lang)); dl = { key, file: new File([blob], `${t().x.file} ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.xlsx`, { type: blob.type }) }; } catch { dl = 'bad'; }
+  if (dl.key) await giveSheet(); draw();
+}
+async function giveSheet() {
+  const { file } = dl; if (navigator.canShare?.({ files: [file] }) && matchMedia('(pointer:coarse)').matches) try { await navigator.share({ files: [file] }); dl = null; return draw(); } catch (e) { if (e?.name === 'AbortError') dl = null; if (e?.name === 'AbortError' || e?.name === 'NotAllowedError') return draw(); }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); dl = null; draw();
+}
 async function setCoach(on) {
   const m = member(); if (!m) return; answered(); m.coach = on; draw(); try { const r = await fetch('/api/family/coach', { method: 'POST', headers: { 'X-Family': fam.key }, body: JSON.stringify({ member: m.id, on }) }); if (!r.ok) throw 0; fam.names = (await r.json()).names; store.set('names', JSON.stringify(fam.names)); net?.send({ k: 'coach', on }); } catch { m.coach = !on; coachErr = true; } draw(); }
 let coachErr = false;
@@ -212,7 +224,7 @@ function settings() {
   const m = guest() ? null : member(), full = size ? size.bytes / size.limit * 100 : 0;
   return `<div class="list set"><header><h2>${t().settings}${m ? `<em>${esc(m.name)}</em>` : ''}</h2><button class="go" data-a="close">${t().close}</button></header><div class="body">
     <h3>${t().recHead}</h3>${known() ? `<div class="tier"><strong>${t().basic}</strong><b>${t().always}</b><p>${t().basicNote}</p></div><div class="tier">${m ? toggle('coach', t().coach, m.coach) : `<strong>${t().coach}</strong>`}<p>${m ? t().coachNote : t().coachWho}${coachErr ? `<br><b>${t().coachErr}</b>` : ''}</p></div>` : `<p>${t().noFamily}</p>`}
-    ${known() ? `<h3>${t().storage}</h3>${size ? `<div class="bar"><i style="width:${Math.max(.6, full)}%"></i></div><p><strong>${room(size.bytes)}</strong> / 5 GB${lang === 'zh' ? '，' : ', '}${t().sizeOf(size.matches, size.hands)}${size.full ? `<br>${t().coachPart(room(size.full), size.coached)}` : ''}</p>` : `<p>…</p>`}` : ''}
+    ${known() ? `<h3>${t().storage}</h3>${size ? `<div class="bar"><i style="width:${Math.max(.6, full)}%"></i></div><p><strong>${room(size.bytes)}</strong> / ${room(size.limit)}${lang === 'zh' ? '，' : ', '}${t().sizeOf(size.matches, size.hands)}${size.full ? `<br>${t().coachPart(room(size.full), size.coached)}` : ''}${size.cleared ? `<br>${t().room.gone(size.cleared)}` : ''}</p><p>${size.tell ? `<b>${t().room.tell(Math.round(full))}</b>` : t().room.auto}</p>` : `<p>…</p>`}${sheetButton('plain', 'data-a')}<p>${t().x.what}</p>` : ''}
     <h3>${t().device}</h3>${toggle('tileSound', t().sounds, sound.tiles)}${toggle('calls', t().calls, sound.calls)}<p>${t().callNote}</p><button class="plain" data-a="lang">${t().other}</button></div></div>`;
 }
 function over() { const el = $('over'), h = panel === 'settings' && screen() !== 'table' ? settings() : panel === 'list' && screen() === 'lobby' ? list() : panel === 'board' && screen() !== 'table' ? B.view() : ''; el.hidden = !h; if (el.dataset.h !== h && panel === 'board') { el.dataset.h = h; keep(el, () => { el.innerHTML = h; }); } else if (el.dataset.h !== h) { el.dataset.h = h; const y = el.querySelector('.body')?.scrollTop || 0; el.innerHTML = h; if (y && h) el.querySelector('.body').scrollTop = y; } }
@@ -303,7 +315,7 @@ function quit() { const k = R && lastOne() && !visit && !guest() ? { k: 'savedNo
 function carryOn(id) { if (R) { if (R.phase === 'lobby' && isHost()) { panel = null; keptNote = ''; net.send({ k: 'resume', id }); draw(); } return; } panel = null; connect(GROUP, { create: true, cont: id }); }
 const DO = {
   open: openTable, cancel: () => home0(), reload: () => location.reload(), quit, leave: twice('leave', quit), lang() { lang = lang === 'zh' ? 'en' : 'zh'; store.set('lang', lang); cache.clear(); lobbyKey = ''; draw(); },
-  settings() { panel = 'settings'; coachErr = false; draw(); loadSize(); loadFamily(); }, coach() { coachErr = false; setCoach(!member().coach); }, recYes() { coachErr = false; setCoach(true); }, recNo() { answered(); draw(); }, moveHere() { connect(said.code, { move: true }); },
+  settings() { panel = 'settings'; coachErr = false; draw(); loadSize(); loadFamily(); }, coach() { coachErr = false; setCoach(!member().coach); }, sheet() { getSheet(); }, recYes() { coachErr = false; setCoach(true); }, recNo() { answered(); draw(); }, moveHere() { connect(said.code, { move: true }); },
   joinLink() { connect(invite || GROUP, { create: true }); }, join() { const c = $('code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) { said = { k: 'needCode' }; draw(); return $('code').focus(); } connect(c); },
   start() { net.send({ k: 'start' }); }, rest() { net.send({ k: 'rest' }); panel = null; pick = null; draw(); }, iAmBack() { net.send({ k: 'rest', on: false }); panel = null; draw(); },
   async share() { const b = document.querySelector('.share'); try { if (navigator.share && matchMedia('(pointer:coarse)').matches) return await navigator.share({ title: document.title, text: t().shareText, url: link() }); await navigator.clipboard.writeText(link()); } catch (e) { if (e?.name === 'AbortError') return; b.textContent = link(); return; } b.textContent = t().copied; setTimeout(() => { if (b.isConnected) b.textContent = t().share; }, 1800); },

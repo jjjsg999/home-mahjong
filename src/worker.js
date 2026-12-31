@@ -64,8 +64,9 @@ export class TableRoom extends DurableObject {
   }
   family(key) { return this.env.TABLES.get(this.env.TABLES.idFromName('family:' + key)); }
   // The same kind of object, under the name family:<key>, keeps one family's names and matches. It never holds a table.
-  get book() { return this.pages ??= new Family(this.ctx.storage.sql); }
-  keep(entries) { return this.book.keep(entries); }
+  get book() { return this.pages ??= new Family(this.ctx.storage.sql, Number(this.env.RECORD_LIMIT) || undefined); }
+  // Room is made after a match, a little at a time. If there is none left at all, some is made at once and the table hands over again later.
+  keep(entries) { const b = this.book; try { const ok = b.keep(entries); if (ok && entries.some(e => e.k === 'end')) b.tidy(); return ok; } catch (e) { if (/full/i.test(e?.message)) b.tidy(true); throw e; } }
   createFamily(names) { return this.book.create(names); }
   setCoach(id, on) { return this.book.setCoach(id, on); }
   sync(members) { return this.book.sync(members); }
@@ -73,7 +74,7 @@ export class TableRoom extends DurableObject {
   giveBack(id) { return this.book.giveBack(id); }
   keepReview(id, n, data) { return this.book.exists ? this.book.keepReview(id, n, data) : null; }
   peek() { return this.room.peek(Date.now()); }
-  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'review' ? b.review(id) : what === 'habits' ? b.habits(id) : what === 'saves' ? b.saves(id) : what === 'size' ? b.size() : b.everything() : null; }
+  read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'review' ? b.review(id) : what === 'habits' ? b.habits(id) : what === 'saves' ? b.saves(id) : what === 'sheet' ? b.sheet(id) : what === 'size' ? b.size() : b.everything() : null; }
 
   async alarm() {
     if (this.book.exists) return; // a family's record is never cleared away
@@ -114,7 +115,7 @@ export class Library extends WorkerEntrypoint {
 
 export default {
   async fetch(req, env) {
-    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|saves|size|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
+    const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|saves|size|sheet|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
     if (!m && !api) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
     if (api) return family(req, env, api[1], api[2]);

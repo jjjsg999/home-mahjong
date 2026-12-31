@@ -58,7 +58,7 @@ export function makePages(c) {
       `${st.family.length ? `${seg([['place', b().byPlace], ['money', b().byMoney]], s.by, 'by')}<table class="rank by-${s.by}">${head}<tbody>${st.family.map(row).join('')}</tbody></table>` : ''}<p class="rule">${s.by === 'place' ? b().rulePlace : b().ruleMoney}</p>
       <div class="howto"><button class="how" data-b="guide" aria-expanded="${s.guide}"><span>${b().how}</span><i></i></button>${s.guide ? guide() : ''}</div>
       ${st.guests.length ? `<section class="guests"><h2>${b().guests}<small>${b().guestsNote}</small></h2><table class="rank by-${s.by}"><tbody>${st.guests.map(row).join('')}</tbody></table></section>` : ''}
-      ${l.length ? `<section class="ms"><h2>${b().recent}</h2>${show.map(card).join('')}${show.length < l.length ? `<button class="line2" data-b="all">${b().seeAll(l.length)}</button>` : ''}</section>` : ''}${cutLink}`);
+      ${s.board.space?.tell ? `<p class="box spc">${c.t().room.tell(s.board.space.used)}</p>` : ''}${l.length ? `<section class="ms"><h2>${b().recent}</h2>${show.map(card).join('')}${show.length < l.length ? `<button class="line2" data-b="all">${b().seeAll(l.length)}</button>` : ''}</section>` : ''}${cutLink}<section class="dlx">${c.sheet.button('line2')}<p class="rule">${c.t().x.what}</p></section>`);
   }
   // A match that was not finished says so: put away, being played again now, or stopped for good.
   const tag = m => m.finished || !m.results.length ? '' : `<em class="tg ${m.saved ? 'sv' : ''}">${m.on ? b().tagOn : m.saved ? b().tagSaved : b().tagCut}</em>`;
@@ -122,6 +122,6 @@ export function makePages(c) {
     // Straight to one page, with nothing before it: the card after a match.
     start(p) { s.trail = []; s.people = null; letters(); this.push(p); load(); },
     // What a button on these pages does. Returns the page to go to, if it leads to another one.
-    press(b0) { const i = b0.indexOf(':'), k = i < 0 ? b0 : b0.slice(0, i), v = i < 0 ? '' : b0.slice(i + 1); if (['person', 'game', 'cut', 'review', 'moment', 'replay', 'habits'].includes(k)) return [k, v]; if (rv.press(k, v)) return null; if (k === 'period') { s.period = v; s.all = false; } if (k === 'by') s.by = v; if (k === 'all') s.all = true; if (k === 'guide') s.guide = !s.guide; if (k === 'retry') { s.bad = false; load(); const at = s.trail.at(-1); if (at) get(at); } return null; },
+    press(b0) { const i = b0.indexOf(':'), k = i < 0 ? b0 : b0.slice(0, i), v = i < 0 ? '' : b0.slice(i + 1); if (['person', 'game', 'cut', 'review', 'moment', 'replay', 'habits'].includes(k)) return [k, v]; if (rv.press(k, v)) return null; if (k === 'period') { s.period = v; s.all = false; } if (k === 'by') s.by = v; if (k === 'all') s.all = true; if (k === 'guide') s.guide = !s.guide; if (k === 'sheet') c.sheet.get(); if (k === 'retry') { s.bad = false; load(); const at = s.trail.at(-1); if (at) get(at); } return null; },
   };
 }
