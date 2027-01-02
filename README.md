@@ -24,6 +24,8 @@ Every push to `main` is published by Cloudflare. The game is one Worker: it serv
     python3 tests/browser/reviewlive.py # 賽後檢討 after a real match: worked out by one phone, read by another
     python3 tests/browser/spacepages.py # storage, download and cleared matches at every screen size (needs npm run dev)
     python3 tests/browser/spacelive.py # a nearly full record clears itself, and the spreadsheet, on a real server (needs pip install openpyxl)
+    python3 tests/browser/ledgerpages.py # 記帳簿 at every screen size (needs npm run dev)
+    python3 tests/browser/ledgerlive.py # 記帳簿 on a real server: two devices, no internet
     python3 tests/browser/savedlive.py # 留局: a match put away and continued, on a real server
     python3 tests/browser/match.py   # a whole match by four phones, with reloads, drops and server restarts
 

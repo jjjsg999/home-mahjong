@@ -3,6 +3,8 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { Room } from './room.js';
 import { Family, KEY } from './family.js';
+import { Ledger } from './ledger.js';
+import { BIG } from '../public/ledger/book.js';
 import { GROUP, roomOf } from '../public/js/group.js';
 
 const CODE = /^\/ws\/(?:([A-Z]{4})|g\/([0-9a-f]{24}))$/; // a table by its letters, or a group's own table
@@ -76,6 +78,12 @@ export class TableRoom extends DurableObject {
   peek() { return this.room.peek(Date.now()); }
   read(what, id) { const b = this.book; return b.exists ? what === 'names' ? { names: b.names() } : what === 'matches' ? { matches: b.matches() } : what === 'match' ? b.match(id) : what === 'board' ? b.board() : what === 'people' ? b.people() : what === 'game' ? b.game(id) : what === 'review' ? b.review(id) : what === 'habits' ? b.habits(id) : what === 'saves' ? b.saves(id) : what === 'sheet' ? b.sheet(id) : what === 'size' ? b.size() : b.everything() : null; }
 
+  // And under the name ledger:<key> it keeps the group's 記帳簿. That one never holds a table either.
+  get money() { return this.sheets ??= new Ledger(this.ctx.storage.sql); }
+  ledgerList() { return this.money.list(); }
+  ledgerGet(id) { return this.money.get(id); }
+  ledgerPut(game) { return this.money.put(game); }
+
   async alarm() {
     if (this.book.exists) return; // a family's record is never cleared away
     const now = Date.now(), r = this.room;
@@ -104,6 +112,14 @@ async function family(req, env, what, id) {
   const found = await at(key).read(what, id); return found ? say(found) : say({ error: 'none' }, 404);
 }
 
+// 記帳簿 (public/ledger/). Only for a group that is known here; its names are read, never changed.
+async function ledger(req, env, id) {
+  const say = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), key = req.headers.get('X-Family') || '', names = KEY.test(key) && (await object(env, 'family:' + key).read('names'))?.names; if (!names) return say({ error: 'key' }, 404); const book = object(env, 'ledger:' + key);
+  if (req.method === 'GET') { if (!id) return say({ names: names.map(({ id, name }) => ({ id, name })), games: await book.ledgerList() }); const g = await book.ledgerGet(id); return g ? say(g) : say({ error: 'none' }, 404); }
+  if (req.method !== 'PUT' || !id) return say({ error: 'method' }, 405);
+  const text = await req.text(); let g = null; try { g = text.length <= BIG && JSON.parse(text); } catch {} const now = g && g.id === id ? await book.ledgerPut(g) : null; return now ? say(now) : say({ error: 'game' }, 400);
+}
+
 const object = (env, name) => env.TABLES.get(env.TABLES.idFromName(name));
 // What J Games Library may ask, over a private line inside Cloudflare. It has no public address. Every method here can be called from
 // there, so there are only these three: two that look, and one that can add a name. Helpers stay outside the class.
@@ -116,8 +132,10 @@ export class Library extends WorkerEntrypoint {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|saves|size|sheet|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
-    if (!m && !api) return new Response('Not found', { status: 404 });
+    const money = url.pathname.match(/^\/api\/ledger(?:\/([a-z0-9]{8,20}))?$/);
+    if (!m && !api && !money) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
+    if (money) return ledger(req, env, money[1]);
     if (api) return family(req, env, api[1], api[2]);
     return env.TABLES.get(env.TABLES.idFromName(m[1] || 'group:' + m[2])).fetch(req);
   },

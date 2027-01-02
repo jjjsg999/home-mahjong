@@ -5,6 +5,7 @@
 - [x] **賽後檢討**, from the move-by-move record: one person, the whole table, each key move, the replay and 習慣: `REVIEW.md`. Built 30 December 2026.
 - [x] **留局**: a match that everybody left is kept for 10 days and can be continued; unfinished matches count for points and numbers: `SAVED.md`. Built 30 December 2026.
 - [x] **Room for the record**: 雀王榜 no longer reads the whole history, the least used move records are cleared by themselves when the storage is nearly full, and results can be downloaded as a spreadsheet: `SPACE.md`. Built 31 December 2026.
+- [x] **記帳簿**, a separate page that keeps the money for games with real tiles: `LEDGER.md`. Built 2 January 2027.
 
 1. **Family playtest** on real phones, then fixes, above all to the computer players.
 2. **TV screen.**

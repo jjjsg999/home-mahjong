@@ -1,0 +1,2 @@
+{ "id": "/ledger/", "name": "記帳簿", "short_name": "記帳簿", "lang": "zh-HK", "scope": "/ledger/", "display": "standalone", "background_color": "#22406b", "theme_color": "#22406b",
+  "icons": [{ "src": "/ledger/icon-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "/ledger/icon-512.png", "sizes": "512x512", "type": "image/png" }, { "src": "/ledger/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }] }
