@@ -85,3 +85,7 @@ h1,h2,h3{font-weight:700;line-height:1.2;text-wrap:balance}
 }
 @media (min-width:600px) and (min-height:600px){.cover{justify-content:center;gap:2.4rem;min-height:17rem}.seal{width:7rem}}
 @media (min-width:600px) and (orientation:landscape){.cover{min-height:0;padding-top:1.2rem;padding-bottom:1.3rem;justify-content:center;gap:2rem}.front{gap:.4rem;justify-content:center}.front .main{margin-top:.8rem}.slip span{font-size:2.2rem;padding:.7rem .4rem}}
+
+/* the 番數表 to read */
+.pen .top .table{margin:0;min-height:2.6rem}.pays{width:100%;border-collapse:collapse;margin-top:.4rem}.pays th,.pays td{text-align:center;padding:.34rem .3rem;border-bottom:1px solid var(--hair);font-weight:800;font-size:1.08rem;width:33.3%}.pays thead th{font-weight:500;font-size:.95rem;color:var(--soft);border-bottom:3px double var(--line)}.pays td{border-left:1px solid var(--line)}.pays sup{font-size:.7em;line-height:0}
+.pats{padding:.6rem 0 1.2rem}.pats>div{display:grid;grid-template-columns:5rem minmax(0,1fr);gap:.8rem;padding:.55rem 0;border-bottom:1px solid var(--hair)}.pats dt{font-weight:800}.pats dd{display:flex;flex-wrap:wrap;gap:.1rem .9rem}

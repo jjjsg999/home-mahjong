@@ -1,6 +1,6 @@
 // 記帳簿: the page. One phone or iPad keeps the book for a game with real tiles. Everything is written on the device first and then, when there is a
 // connection, into the group's own ledger on the server. It shares the group's names with the game and nothing else.
-import { points, totals, order, settle, merge, sum, running, stamp, price, tidy, who, CAPS, MIN, MOST } from './book.js';
+import { points, totals, order, settle, merge, sum, running, stamp, price, tidy, who, PAY, CAPS, MIN, MOST } from './book.js';
 import { W } from './words.js';
 import { F, LIMITS, FLOWERS, offered, tick, count, isLimit, fit } from './faan.js';
 
@@ -86,7 +86,7 @@ const eg = () => set.rate > 0 ? w().example(money(price(3, 13)[0] * set.rate), M
 // ---------- the page of the ledger ----------
 // What a line says about itself, without the amounts.
 function about(e, g) {
-  const n = i => esc(nameOf(g.ppl[i])), x = w(); if (e.k === 'fine') return x.fineRow(n(e.w)); if (e.k === 'multi') return `${x.by(n(e.from))}<i>${x.multiOf(e.wins.length)}</i><i>${e.wins.map(v => x.faan(v[1])).join(lang === 'zh' ? '、' : ', ')}</i>`;
+  const n = i => esc(nameOf(g.ppl[i])), x = w(); if (e.k === 'draw') return x.drawn; if (e.k === 'fine') return x.fineRow(n(e.w)); if (e.k === 'multi') return `${x.by(n(e.from))}<i>${x.multiOf(e.wins.length)}</i><i>${e.wins.map(v => x.faan(v[1])).join(lang === 'zh' ? '、' : ', ')}</i>`;
   const pat = (e.pat ?? []).filter(k => F[k] && k !== 'self'), names = [...new Set(pat)].map(k => F[k][lang === 'zh' ? 1 : 0]); return `${e.from === null ? x.self : x.by(n(e.from))}<i>${isLimit(pat) ? x.limitHand : x.faan(e.f)}</i>${e.by !== null ? `<i>${x.pays(n(e.by))}</i>` : ''}${names.length ? `<i class="pat">${names.join(lang === 'zh' ? '、' : ', ')}</i>` : ''}`;
 }
 function game() {
@@ -95,11 +95,11 @@ function game() {
   return `<div class="book ${pen ? 'writing' : ''} ${g.ended ? 'closed' : ''}"><header class="strip"><button class="back" data-a="back">${x.back}</button><h1>${x.date(d)}<small>${x.per(money(g.rate))}　${x.capIs(g.cap)}</small></h1><button class="more" data-a="menu" aria-label="${x.menu}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
     <div class="heads"><span></span>${SEATS.map(i => `<div class="head"><b>${esc(nameOf(g.ppl[i]))}</b><strong class="${tone(pts[i])} ${size(pts[i] * g.rate)}">${signed(pts[i] * g.rate)}</strong></div>`).join('')}</div>
     <main class="lines">${l.length ? l.map((e, n) => [e, n + 1]).reverse().map(([e, n]) => { const p = points(e, g); return `<button class="ln ${e.id === fresh ? 'fresh' : ''} ${pen?.id === e.id ? 'now' : ''}" data-a="edit" data-v="${e.id}" ${g.ended ? 'disabled' : ''} aria-label="${esc(x.entry(n))}"><span class="no">${n}</span>${SEATS.map(i => `<span class="${tone(p[i])} ${size(p[i] * g.rate)}">${p[i] ? signed(p[i] * g.rate) : ''}</span>`).join('')}<em>${about(e, g)}</em></button>`; }).join('') : `<p class="note">${x.empty}</p>`}</main>
-    ${pen ? '<button class="veil" data-a="back" tabindex="-1" aria-hidden="true"></button>' : ''}<aside class="pen ${pen ? 'open ' + pen.k : ''}">${g.ended ? closing(g, pts, true) : !pen ? ask(g, l) : pen.help ? sheet(g) : { win: winPen, multi: multiPen, fine: finePen, end: () => closing(g, pts, false), menu: menuPen }[pen.k](g)}</aside></div>`;
+    ${pen ? '<button class="veil" data-a="back" tabindex="-1" aria-hidden="true"></button>' : ''}<aside class="pen ${pen ? 'open ' + pen.k : ''}">${g.ended && !['menu', 'chart'].includes(pen?.k) ? closing(g, pts, true) : !pen ? ask(g, l) : pen.help ? sheet(g) : { win: winPen, multi: multiPen, fine: finePen, draw: drawPen, chart, end: () => closing(g, pts, false), menu: menuPen }[pen.k](g)}</aside></div>`;
 }
 const size = c => { const n = signed(c).length; return n > 8 ? 'xs' : n > 6 ? 's' : ''; };
 const four = (g, a, now, not = -1, cls = '') => SEATS.filter(i => i !== not).map(i => `<button class="${cls}" data-a="${a}" data-v="${i}" aria-pressed="${now === i}">${esc(nameOf(g.ppl[i]))}</button>`).join('');
-const ask = (g, l) => `<h2>${w().whoWon}</h2><div class="who">${SEATS.map(i => `<button data-a="won" data-v="${i}">${esc(nameOf(g.ppl[i]))}</button>`).join('')}</div><div class="rest"><button data-a="multi">${w().multi}</button><button data-a="fineNew">${w().fineBtn}</button><button class="endB" data-a="end" ${l.length ? '' : 'disabled'}>${w().end}</button></div>`;
+const ask = (g, l) => `<div class="top"><h2>${w().whoWon}</h2><button class="table" data-a="chart">${w().help}</button></div><div class="who">${SEATS.map(i => `<button data-a="won" data-v="${i}">${esc(nameOf(g.ppl[i]))}</button>`).join('')}</div><div class="rest"><button data-a="multi">${w().multi}</button><button data-a="fineNew">${w().fineBtn}</button><button data-a="drawNew">${w().drawn}</button><button class="endB" data-a="end" ${l.length ? '' : 'disabled'}>${w().end}</button></div>`;
 // How the finished entry would read: four amounts, or nothing yet.
 function foot(g, e) { const p = e && points(e, g), x = w(); return `<div class="foot"><div class="sumup" aria-live="polite">${SEATS.map(i => `<span><b>${esc(nameOf(g.ppl[i]))}</b><strong class="${p ? tone(p[i]) + ' ' + size(p[i] * g.rate) : 'nil'}">${p ? signed(p[i] * g.rate) : ''}</strong></span>`).join('')}</div><div class="do">${pen.id ? `<button class="strike" data-a="strike">${sure === 'strike' ? x.strikeSure : x.strike}</button>` : ''}<button class="main" data-a="put" ${e ? '' : 'disabled'}>${pen.id ? x.change : x.put}</button></div></div>`; }
 const top = (t, sub = '') => `<div class="top"><h2>${t}${sub}</h2><button class="x" data-a="back">${w().cancel}</button></div>`;
@@ -115,11 +115,18 @@ const multiEntry = () => { const l = SEATS.filter(i => i !== pen.from && pen.win
 const multiPen = g => `${top(w().multi)}<h3>${w().threw}</h3><div class="pills how">${four(g, 'mfrom', pen.from)}</div>${pen.from === undefined ? '' : `<h3>${w().multiQ}</h3>${SEATS.filter(i => i !== pen.from).map(i => `<div class="each"><b>${esc(nameOf(g.ppl[i]))}</b><div class="faan small n${g.cap}">${faans(g, 'mf', pen.wins[i] ?? null, null, '.' + i)}</div></div>`).join('')}<p class="eg">${w().multiNote}</p>`}${foot(g, multiEntry())}`;
 const fineEntry = () => pen.w === undefined ? null : { k: 'fine', w: pen.w };
 const finePen = g => `${top(w().fineBtn)}<h3>${w().fineQ}</h3><div class="pills how">${four(g, 'fw', pen.w)}</div><p class="eg">${w().fineOf(Math.min(g.fine, g.cap), money(price(g.fine, g.cap)[1] * g.rate))}</p>${foot(g, fineEntry())}`;
+const drawPen = () => `${top(w().drawn)}<p class="eg">${w().drawnNote}</p><div class="do"><button class="strike" data-a="strike">${sure === 'strike' ? w().strikeSure : w().strike}</button></div>`;
+// The 番數表 to read: what each number of 番 pays in this game, and what every pattern counts.
+function chart(g) {
+  const x = w(), zh = lang === 'zh', by = new Map(); for (const k of Object.keys(F)) by.set(F[k][2], [...(by.get(F[k][2]) ?? []), F[k][zh ? 1 : 0]]); const nums = Object.keys(PAY).map(Number).filter(f => f <= g.cap);
+  return `<div class="top"><h2>${x.sheet}</h2><button class="x" data-a="back">${x.close}</button></div><table class="pays"><thead><tr>${x.chartPay.map(t => `<th scope="col">${t}</th>`).join('')}</tr></thead><tbody>${nums.map(f => `<tr><th scope="row">${f}${f === g.cap && f < 13 ? '<sup>+</sup>' : ''}</th>${[0, 1].map(i => `<td>${money(price(f, g.cap)[i] * g.rate)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    <dl class="pats">${[...by].sort((a, b) => (a[0] || 99) - (b[0] || 99)).map(([n, l]) => `<div><dt>${n ? x.faan(n) : x.limits}</dt><dd>${l.map(t => `<span>${t}</span>`).join('')}</dd></div>`).join('')}</dl>`;
+}
 const SEAL = () => `<svg class="seal ${stamped === view.id ? 'press' : ''} ${lang}" viewBox="0 0 120 120" role="img" aria-label="${w().seal}"><rect x="5" y="5" width="110" height="110" rx="9"/><rect class="in" x="13" y="13" width="94" height="94" rx="4"/>${lang === 'zh' ? '<text x="60" y="53">結</text><text x="60" y="98">清</text>' : `<text x="60" y="73">${w().seal}</text>`}</svg>`;
 function closing(g, pts, done) {
   const x = w(), l = settle(pts), n = i => `<b>${esc(nameOf(g.ppl[i]))}</b>`; return `${done ? `<div class="top"><h2>${x.settle}</h2></div>` : top(x.settle)}<div class="pay ${done ? 'done' : ''}"><div>${l.length ? `<p class="eg">${x.fewest}</p><ul>${l.map(([a, b, p]) => `<li>${x.pay(n(a), n(b), `<strong>${money(p * g.rate)}</strong>`)}</li>`).join('')}</ul>` : `<p class="eg">${x.even}</p>`}</div>${done ? SEAL() : ''}</div><div class="do">${done ? `<button class="line2" data-a="reopen">${x.again}</button>` : `<button class="main" data-a="finish">${x.finish}</button>`}</div>`;
 }
-const menuPen = () => `<div class="top"><h2>${w().menuOf}</h2><button class="x" data-a="back">${w().close}</button></div><div class="menu">${G().ended ? '' : `<button data-a="settings">${w().edit}</button>`}<button data-a="lang">${w().other}</button><button class="strike" data-a="del">${sure === 'del' ? w().delSure : w().del}</button></div>`;
+const menuPen = () => `<div class="top"><h2>${w().menuOf}</h2><button class="x" data-a="back">${w().close}</button></div><div class="menu"><button data-a="chart">${w().help}</button>${G().ended ? '' : `<button data-a="settings">${w().edit}</button>`}<button data-a="lang">${w().other}</button><button class="strike" data-a="del">${sure === 'del' ? w().delSure : w().del}</button></div>`;
 // The 番數表, to tick.
 function sheet(g) {
   const x = w(), self = pen.from === null, p = pen.ticks, zh = lang === 'zh', n = count(p), lim = isLimit(p), o = offered(self), item = k => { const c = p.filter(y => y === k).length, fixed = k === 'self'; return `<button data-a="tick" data-v="${k}" aria-pressed="${c > 0}" ${fixed ? 'disabled' : ''}><span>${F[k][zh ? 1 : 0]}${c > 1 ? ' ×2' : ''}</span>${F[k][2] ? `<small>${F[k][2] * Math.max(1, c)}</small>` : ''}</button>`; };
@@ -134,7 +141,7 @@ function draw(moved = false) {
 }
 
 // ---------- what the buttons do ----------
-const write = (e, text) => { const g = G(); if (!pen?.id && g.list.length >= MOST) return say(w().full); const now = clock(g), old = pen?.id && g.list.find(x => x.id === pen.id), put = { ...e, id: old?.id ?? id(10), at: old?.at ?? now, t: now }; change(g, () => { g.list = [...g.list.filter(x => x.id !== put.id), put]; }); fresh = put.id; pen = null; say(text, { game: g.id, id: put.id, was: old ?? null }); back(); };
+const write = (e, text) => { const g = G(); if (!pen?.id && g.list.length >= MOST) return say(w().full); const now = clock(g), old = pen?.id && g.list.find(x => x.id === pen.id), put = { ...e, id: old?.id ?? id(10), at: old?.at ?? now, t: now }; change(g, () => { g.list = [...g.list.filter(x => x.id !== put.id), put]; }); fresh = put.id; const open = pen; pen = null; if (open) back(); else draw(); say(text, { game: g.id, id: put.id, was: old ?? null }); };
 const ACTS = {
   new() { begin(); }, back, lang() { lang = lang === 'zh' ? 'en' : 'zh'; ls.set('hjl-lang', lang); draw(); }, all() { home.all = true; draw(); },
   async open(v) { go({ p: 'game', id: v }); const s = D.sums.find(s => s.id === v), g = D.games[v]; if (key && !D.dirty[v] && (!g || (s && s.v !== stamp(g)))) { try { await fetchOne(v); keep(); } catch { if (!g) state = 'waiting'; } if (view.id === v) draw(); } },
@@ -146,7 +153,7 @@ const ACTS = {
     const now = Date.now(), g = { id: id(14), t: now, at: now, ended: null, gone: false, rate, cap, fine, ppl: set.ppl.map(({ m, name }) => ({ m: m || 0, name })), list: [] }; change(g, () => {}); set = null; view = { p: 'game', id: g.id }; history.replaceState({ view }, ''); draw(true);
   },
   // writing a hand down
-  won(v) { go(view, { k: 'win', w: +v }); }, multi() { go(view, { k: 'multi', wins: {} }); }, fineNew() { go(view, { k: 'fine' }); }, end() { go(view, { k: 'end' }); }, menu() { if (pen?.k === 'menu') return back(); pen ? (pen = { k: 'menu' }, draw(true)) : go(view, { k: 'menu' }); },
+  won(v) { go(view, { k: 'win', w: +v }); }, multi() { go(view, { k: 'multi', wins: {} }); }, fineNew() { go(view, { k: 'fine' }); }, drawNew() { write({ k: 'draw' }, w().done); }, chart() { if (pen) { pen = { k: 'chart' }; draw(true); } else go(view, { k: 'chart' }); }, end() { go(view, { k: 'end' }); }, menu() { if (pen?.k === 'menu') return back(); pen ? (pen = { k: 'menu' }, draw(true)) : go(view, { k: 'menu' }); },
   edit(v) { const e = G().list.find(x => x.id === v), p = e.k === 'multi' ? { k: 'multi', id: v, from: e.from, wins: Object.fromEntries(e.wins) } : { ...e }; if (pen) { pen = p; sure = ''; draw(true); } else go(view, p); },
   from(v) { pen.from = v === '-1' ? null : +v; if (pen.from !== null) pen.by = null; if (pen.pat?.length) { pen.pat = fit(pen.pat, pen.from === null); if (!pen.pat.filter(k => k !== 'self').length) pen.pat = []; else if (!isLimit(pen.pat)) { const n = count(pen.pat); pen.f = n >= MIN ? n : null; } } draw(); },
   f(v) { pen.f = +v; pen.pat = []; draw(); }, by(v) { pen.by = v === '-1' ? null : +v; draw(); }, mfrom(v) { pen.from = +v; delete pen.wins[v]; draw(); }, mf(v) { const [f, i] = v.split('.').map(Number); if (pen.wins[i] === f) delete pen.wins[i]; else pen.wins[i] = f; draw(); }, fw(v) { pen.w = +v; draw(); },

@@ -6,7 +6,8 @@ Agreed with the owner on 2 January 2027. The game is played on a real table; thi
 - **One device writes**, a phone or an iPad. The others do not see it live.
 - **番:** tap the number. The 番數表 is there to help: tick the patterns and they add up. The values are the game's own (`F` in `public/js/text.js`).
 - **Money:** the payment table of the game (`PAY` in `public/js/rules.js`) times a rate for each point, chosen at the start.
-- **Also recorded:** 包牌, 詐糊 and 一炮多響. No free transfers.
+- **Also recorded:** 包牌, 詐糊, 一炮多響 and 和局 (one tap; no money moves, but it counts as a hand). No free transfers.
+- **番數表** to read at any time in a game: what each number of 番 pays at this game's rate, and what every pattern counts. Beside 誰食糊？ and in the ☰ menu.
 - **Names** come from the group, and guests can be typed in. Past games and running totals are kept for the group.
 
 ## The sums (`public/ledger/book.js`, all in points and whole cents)

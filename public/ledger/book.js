@@ -6,6 +6,7 @@
 //   win    w: who won, from: who threw it (null: 自摸), f: 番, by: who pays for all three after a 自摸 (包牌) or null, pat: the patterns, if they were ticked
 //   multi  from: who threw it, wins: [[who, 番], ...] two or three of them (一炮多響)
 //   fine   w: who called a false win (詐糊)
+//   draw   nobody won (和局): no money moves, but it is a hand that was played
 // t is when a thing was last changed. That is all merge() needs to bring two copies of the same game together.
 import { PAY, CAPS, MIN, payment } from '../js/rules.js';
 export { PAY, CAPS, MIN };
@@ -54,7 +55,7 @@ function entry(e) {
   if (!e || !ID.test(e.id) || !time(e.at) || !time(e.t)) return null; const base = { id: e.id, at: e.at, t: e.t, ...(e.x ? { x: 1 } : {}), k: e.k };
   if (e.k === 'win') { if (!seat(e.w) || !(e.from === null || (seat(e.from) && e.from !== e.w)) || !faan(e.f)) return null; const by = e.from === null && seat(e.by) && e.by !== e.w ? e.by : null, pat = (Array.isArray(e.pat) ? e.pat : []).filter(p => typeof p === 'string' && /^[a-zA-Z0-9]{3,10}$/.test(p)).slice(0, 14); return { ...base, w: e.w, from: e.from, f: e.f, by, ...(pat.length ? { pat } : {}) }; }
   if (e.k === 'multi') { const l = Array.isArray(e.wins) ? e.wins : []; return seat(e.from) && int(l.length, 2, 3) && l.every(x => Array.isArray(x) && seat(x[0]) && x[0] !== e.from && faan(x[1])) && new Set(l.map(x => x[0])).size === l.length ? { ...base, from: e.from, wins: l.map(([w, f]) => [w, f]) } : null; }
-  return e.k === 'fine' && seat(e.w) ? { ...base, w: e.w } : null;
+  return e.k === 'draw' ? base : e.k === 'fine' && seat(e.w) ? { ...base, w: e.w } : null;
 }
 // A game as it may be saved, or null. Nothing that is not known here gets through.
 export function clean(g) {
