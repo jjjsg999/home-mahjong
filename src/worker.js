@@ -80,7 +80,8 @@ export class TableRoom extends DurableObject {
 
   // And under the name ledger:<key> it keeps the group's 記帳簿. That one never holds a table either.
   get money() { return this.sheets ??= new Ledger(this.ctx.storage.sql); }
-  ledgerList() { return this.money.list(); }
+  ledgerList() { return { games: this.money.list(), tables: this.money.tables() }; }
+  ledgerTable(t) { return this.money.putTable(t); }
   ledgerGet(id) { return this.money.get(id); }
   ledgerPut(game) { return this.money.put(game); }
 
@@ -113,11 +114,11 @@ async function family(req, env, what, id) {
 }
 
 // 記帳簿 (public/ledger/). Only for a group that is known here; its names are read, never changed.
-async function ledger(req, env, id) {
+async function ledger(req, env, table, id) {
   const say = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } }), key = req.headers.get('X-Family') || '', names = KEY.test(key) && (await object(env, 'family:' + key).read('names'))?.names; if (!names) return say({ error: 'key' }, 404); const book = object(env, 'ledger:' + key);
-  if (req.method === 'GET') { if (!id) return say({ names: names.map(({ id, name }) => ({ id, name })), games: await book.ledgerList() }); const g = await book.ledgerGet(id); return g ? say(g) : say({ error: 'none' }, 404); }
+  if (req.method === 'GET' && !table) { if (!id) return say({ names: names.map(({ id, name }) => ({ id, name })), ...await book.ledgerList() }); const g = await book.ledgerGet(id); return g ? say(g) : say({ error: 'none' }, 404); }
   if (req.method !== 'PUT' || !id) return say({ error: 'method' }, 405);
-  const text = await req.text(); let g = null; try { g = text.length <= BIG && JSON.parse(text); } catch {} const now = g && g.id === id ? await book.ledgerPut(g) : null; return now ? say(now) : say({ error: 'game' }, 400);
+  const text = await req.text(); let g = null; try { g = text.length <= BIG && JSON.parse(text); } catch {} const now = g && g.id === id ? await (table ? book.ledgerTable(g) : book.ledgerPut(g)) : null; return now ? say(now) : say({ error: 'game' }, 400);
 }
 
 const object = (env, name) => env.TABLES.get(env.TABLES.idFromName(name));
@@ -132,10 +133,10 @@ export class Library extends WorkerEntrypoint {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), m = url.pathname.match(CODE), api = url.pathname.match(/^\/api\/family(?:\/(names|matches|match|board|people|game|review|habits|saves|size|sheet|coach|everything)(?:\/([a-z0-9]{1,20}))?)?$/);
-    const money = url.pathname.match(/^\/api\/ledger(?:\/([a-z0-9]{8,20}))?$/);
+    const money = url.pathname.match(/^\/api\/ledger(?:(\/table)?\/([a-z0-9]{8,20}))?$/);
     if (!m && !api && !money) return new Response('Not found', { status: 404 });
     const from = req.headers.get('Origin'); if (from && new URL(from).host !== url.host) return new Response('Not allowed', { status: 403 });
-    if (money) return ledger(req, env, money[1]);
+    if (money) return ledger(req, env, money[1], money[2]);
     if (api) return family(req, env, api[1], api[2]);
     return env.TABLES.get(env.TABLES.idFromName(m[1] || 'group:' + m[2])).fetch(req);
   },
