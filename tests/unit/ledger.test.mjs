@@ -89,3 +89,9 @@ test('the server keeps the tables of the group: the later one counts, and a dele
   const l = new Ledger(store()), t = { ...base('half'), id: 'table00001', name: '我們家', t: 10 }; assert.deepEqual(l.tables(), []); assert.deepEqual(l.putTable(json(t)), cleanTab(t)); assert.equal(l.putTable({ ...json(t), name: '舊', t: 9 }).name, '我們家'); assert.equal(l.putTable({ ...json(t), name: '新', t: 11 }).name, '新'); assert.equal(l.tables().length, 1); l.putTable({ ...json(t), gone: true, t: 12 }); assert.deepEqual(l.tables(), []); l.putTable({ ...json(t), t: 11 }); assert.deepEqual(l.tables(), []); assert.equal(l.putTable(base('ours')), null, 'the ones that come with the page are not saved'); assert.equal(l.putTable({ ...t, name: '' }), null);
   const g = { ...json(game([win(0, 1, 3)])), rate: 12.5, tab: json(t) }; assert.deepEqual(l.put(g).tab, cleanTab(t)); assert.deepEqual(l.list()[0].pts, [16, -16, 0, 0]);
 });
+
+test('the dice are fair: every side and every total as often as it should be', async () => {
+  const { roll, one, DICE } = await import('../../public/ledger/dice.js'), N = 60000, side = Array(7).fill(0), total = Array(19).fill(0); for (let i = 0; i < N; i++) { const l = roll(); assert.equal(l.length, DICE); assert.ok(l.every(n => Number.isInteger(n) && n >= 1 && n <= 6)); l.forEach(n => side[n]++); total[l[0] + l[1] + l[2]]++; }
+  for (let n = 1; n <= 6; n++) assert.ok(Math.abs(side[n] / (3 * N) - 1 / 6) < .006, `${n}: ${side[n]}`); const ways = Array(19).fill(0); for (let a = 1; a < 7; a++) for (let b = 1; b < 7; b++) for (let c = 1; c < 7; c++) ways[a + b + c]++; for (let t = 3; t <= 18; t++) assert.ok(Math.abs(total[t] / N - ways[t] / 216) < .009, `total ${t}`);
+  let k = 0; const fed = [255, 252, 253, 7, 1, 1, 1, 1]; assert.equal(one(() => (k++, fed)), 2, 'numbers that would favour a side are thrown away'); assert.equal(k, 1);
+});

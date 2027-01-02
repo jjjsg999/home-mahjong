@@ -37,3 +37,6 @@ The main game still has its one table. There the computers and 賽後檢討 judg
 - The group is found from `#g.<key>` or `#f.<key>` in the address, or from what this device used last, here or in the game.
 
 Tests: `tests/unit/ledger.test.mjs`, `tests/browser/ledgerpages.py` (every screen size), `tests/browser/ledgerlive.py` (a real server).
+
+## The dice
+`public/ledger/dice.js`: three dice in a bowl, from the front page and from the top of a game. They lie over the page that is open and change nothing: no throw is saved or sent, and they work without internet. The numbers come from `crypto.getRandomValues`, with the values thrown away that would favour a side. The total is shown only when the dice lie still. Tests: the last one in `tests/unit/ledger.test.mjs` (60,000 throws), `tests/browser/ledgerdice.py` (what lies on top is what the total says).

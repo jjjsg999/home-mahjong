@@ -3,6 +3,7 @@
 import { points, totals, order, settle, merge, sum, running, stamp, price, tidy, who, faanOf, mills, MOST } from './book.js';
 import { base, between, cleanTab, tabOf, val, label, amount, curve, KEYS, MINS, NUMS, OWN, PRESETS, TOP } from './tables.js';
 import { W } from './words.js';
+import { bowl } from './dice.js';
 import { offered, tick, count, isLimit, fit } from './faan.js';
 
 const $ = s => document.querySelector(s), SEATS = [0, 1, 2, 3], esc = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
@@ -49,7 +50,9 @@ let view = { p: 'home' }, pen = null, set = null, ed = null, sure = '', fresh = 
 // After a reload, back to the page that was open.
 { const v = history.state?.view; if (v?.p === 'game' && D.games[v.id] && !D.games[v.id].gone) view = v; } history.replaceState({ view }, '');
 function go(v, p = null) { say(''); view = v; pen = p; sure = ''; history.pushState({ view, pen: p && { k: p.k } }, ''); draw(true); }
-addEventListener('popstate', e => { view = e.state?.view ?? { p: 'home' }; const on = e.state?.pen; pen = on && pen?.help ? { ...pen, help: false } : null; if (on && !pen) return history.back(); if (view.p !== 'table') ed = null; if ((view.p === 'setup' && !set) || (view.p === 'table' && !ed) || (view.p === 'game' && missing(view.id))) leave(); sure = ''; draw(true); });
+// The dice lie over whatever is open. The back button of the phone takes them away and leaves the rest as it was.
+let undice = null; const noDice = () => { undice?.(); undice = null; $('#page').inert = false; };
+addEventListener('popstate', e => { if (undice) return noDice(); if (e.state?.dice) return history.back(); view = e.state?.view ?? { p: 'home' }; const on = e.state?.pen; pen = on && pen?.help ? { ...pen, help: false } : null; if (on && !pen) return history.back(); if (view.p !== 'table') ed = null; if ((view.p === 'setup' && !set) || (view.p === 'table' && !ed) || (view.p === 'game' && missing(view.id))) leave(); sure = ''; draw(true); });
 const back = () => history.back(), missing = i => D.games[i] ? D.games[i].gone : !D.sums.some(s => s.id === i && !s.gone), leave = () => { view = { p: 'home' }; pen = null; history.replaceState({ view }, ''); }; // a game that was deleted, here or on another device
 const G = () => D.games[view.id];
 let sayTimer = 0; function say(text, undo = null) { const s = $('#say'); s.innerHTML = text ? `<span>${esc(text)}</span>${undo ? `<button data-a="undo">${w().undo}</button>` : ''}` : ''; say.undo = undo; clearTimeout(sayTimer); if (text) sayTimer = setTimeout(say, 7000, ''); }
@@ -58,10 +61,11 @@ let sayTimer = 0; function say(text, undo = null) { const s = $('#say'); s.inner
 const cash = m => { const c = Math.round(m); return (c / 1000).toLocaleString('en', { minimumFractionDigits: c % 1000 ? c % 10 ? 3 : 2 : 0, maximumFractionDigits: 3 }); }, money = m => '$' + cash(m), signed = (m, sign = '') => Math.round(m) ? `${m > 0 ? '+' : '−'}${sign}${cash(Math.abs(m))}` : '0', tone = m => Math.round(m) > 0 ? 'up' : Math.round(m) < 0 ? 'down' : 'nil'; // m: tenths of a cent, as mills() gives
 
 // ---------- the front page: the cover of the book ----------
+const DIE = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M8.5 8.5h0M15.5 8.5h0M12 12h0M8.5 15.5h0M15.5 15.5h0"/></svg>`;
 const STITCH = `<svg class="bind" viewBox="0 0 34 400" preserveAspectRatio="none" aria-hidden="true"><path d="M12 0V400M12 34H34M12 138H34M12 262H34M12 366H34" vector-effect="non-scaling-stroke"/></svg>`;
 function home() {
   const l = all(), on = l.filter(s => !s.ended), past = l.filter(s => s.ended), tot = running(past, D.names), names = s => s.ppl.map((p, i) => `<span><b>${esc(nameOf(p))}</b><i class="${tone(s.pts[i])}">${signed(mills(s.pts[i], s.rate))}</i></span>`).join(''), day = s => w().date(new Date(s.at));
-  return `<div class="home"><header class="cover">${STITCH}<div class="slip" aria-hidden="true"><span>記帳簿</span></div><div class="front"><h1 class="${lang}">${w().title}</h1><p>${w().tag}</p><button class="main" data-a="new">${w().open}</button></div></header>
+  return `<div class="home"><header class="cover">${STITCH}<div class="slip" aria-hidden="true"><span>記帳簿</span></div><div class="front"><h1 class="${lang}">${w().title}</h1><p>${w().tag}</p><div class="two"><button class="main" data-a="new">${w().open}</button><button class="toss" data-a="dice">${DIE}${w().dice}</button></div></div></header>
     <main class="leaf">${state === 'lost' ? `<p class="note bad">${w().lost}</p>` : ''}
     ${on.length ? `<section><h2>${w().going}</h2>${on.map(s => `<button class="game on" data-a="open" data-v="${s.id}"><span class="day">${day(s)}<em>${w().hands(s.n)}</em><strong>${w().goOn}</strong></span><span class="four">${names(s)}</span></button>`).join('')}</section>` : ''}
     ${tot.length ? `<section><h2>${w().total}<small>${w().totalNote(past.length)}</small></h2><table class="run"><tbody>${tot.map(p => `<tr><th scope="row">${esc(p.name)}</th><td class="games">${w().games(p.games)}</td><td class="${tone(p.mills)}">${signed(p.mills, '$')}</td></tr>`).join('')}</tbody></table></section>` : ''}
@@ -127,7 +131,7 @@ function about(e, g) {
 function game() {
   const g = G(), x = w(); if (!g) return `<div class="book"><header class="strip"><button class="back" data-a="back">${x.back}</button></header><main class="leaf"><p class="note">${state === 'waiting' ? x.waiting : '…'}</p></main></div>`;
   const l = order(g), pts = totals(g), d = new Date(g.at);
-  return `<div class="book ${pen ? 'writing' : ''} ${g.ended ? 'closed' : ''}"><header class="strip"><button class="back" data-a="back">${x.back}</button><h1>${x.date(d)}<small>${x.per(cost(1, g.rate))}　${esc(tabName(tabOf(g)))}　${x.capIs(tabOf(g).cap)}</small></h1><button class="more" data-a="menu" aria-label="${x.menu}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
+  return `<div class="book ${pen ? 'writing' : ''} ${g.ended ? 'closed' : ''}"><header class="strip"><button class="back" data-a="back">${x.back}</button><h1>${x.date(d)}<small>${x.per(cost(1, g.rate))}　${esc(tabName(tabOf(g)))}　${x.capIs(tabOf(g).cap)}</small></h1><button class="more" data-a="dice" aria-label="${x.dice}">${DIE}</button><button class="more" data-a="menu" aria-label="${x.menu}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button></header>
     <div class="heads"><span></span>${SEATS.map(i => `<div class="head"><b>${esc(nameOf(g.ppl[i]))}</b><strong class="${tone(pts[i])} ${size(mills(pts[i], g.rate))}">${signed(mills(pts[i], g.rate))}</strong></div>`).join('')}</div>
     <main class="lines">${l.length ? l.map((e, n) => [e, n + 1]).reverse().map(([e, n]) => { const p = points(e, g); return `<button class="ln ${e.id === fresh ? 'fresh' : ''} ${pen?.id === e.id ? 'now' : ''}" data-a="edit" data-v="${e.id}" ${g.ended ? 'disabled' : ''} aria-label="${esc(x.entry(n))}"><span class="no">${n}</span>${SEATS.map(i => `<span class="${tone(p[i])} ${size(mills(p[i], g.rate))}">${p[i] ? signed(mills(p[i], g.rate)) : ''}</span>`).join('')}<em>${about(e, g)}</em></button>`; }).join('') : `<p class="note">${x.empty}</p>`}</main>
     ${pen ? '<button class="veil" data-a="back" tabindex="-1" aria-hidden="true"></button>' : ''}<aside class="pen ${pen ? 'open ' + pen.k : ''}">${g.ended && !['menu', 'chart'].includes(pen?.k) ? closing(g, pts, true) : !pen ? ask(g, l) : pen.help ? sheet(g) : { win: winPen, multi: multiPen, fine: finePen, draw: drawPen, chart, end: () => closing(g, pts, false), menu: menuPen }[pen.k](g)}</aside></div>`;
@@ -159,7 +163,7 @@ function chart(g) {
 }
 const SEAL = () => `<svg class="seal ${stamped === view.id ? 'press' : ''} ${lang}" viewBox="0 0 120 120" role="img" aria-label="${w().seal}"><rect x="5" y="5" width="110" height="110" rx="9"/><rect class="in" x="13" y="13" width="94" height="94" rx="4"/>${lang === 'zh' ? '<text x="60" y="53">結</text><text x="60" y="98">清</text>' : `<text x="60" y="73">${w().seal}</text>`}</svg>`;
 function closing(g, pts, done) {
-  const x = w(), l = settle(pts), n = i => `<b>${esc(nameOf(g.ppl[i]))}</b>`; return `${done ? `<div class="top"><h2>${x.settle}</h2></div>` : top(x.settle)}<div class="pay ${done ? 'done' : ''}"><div>${l.length ? `<p class="eg">${x.fewest}</p><ul>${l.map(([a, b, p]) => `<li>${x.pay(n(a), n(b), `<strong>${cost(p, g.rate)}</strong>`)}</li>`).join('')}</ul>` : `<p class="eg">${x.even}</p>`}</div>${done ? SEAL() : ''}</div><div class="do">${done ? `<button class="line2" data-a="reopen">${x.again}</button>` : `<button class="main" data-a="finish">${x.finish}</button>`}</div>`;
+  const x = w(), l = settle(pts), n = i => `<b>${esc(nameOf(g.ppl[i]))}</b>`; return `${done ? `<div class="top"><h2>${x.settle}</h2></div>` : top(x.settle)}<div class="pay ${done ? 'done' : ''}"><div>${l.length ? `<p class="eg">${x.fewest}</p><ul>${l.map(([a, b, p]) => `<li>${x.pay(n(a), n(b), `<strong>${cost(p, g.rate)}</strong>`)}</li>`).join('')}</ul>` : `<p class="eg">${x.even}</p>`}</div>${done ? SEAL() : ''}</div><div class="do">${done ? `<button class="line2" data-a="reopen">${x.goOn2}</button>` : `<button class="main" data-a="finish">${x.finish}</button>`}</div>`;
 }
 const menuPen = () => `<div class="top"><h2>${w().menuOf}</h2><button class="x" data-a="back">${w().close}</button></div><div class="menu"><button data-a="chart">${w().help}</button>${G().ended ? '' : `<button data-a="settings">${w().edit}</button>`}<button data-a="lang">${w().other}</button><button class="strike" data-a="del">${sure === 'del' ? w().delSure : w().del}</button></div>`;
 // The 番數表, to tick.
@@ -178,7 +182,7 @@ function draw(moved = false) {
 // ---------- what the buttons do ----------
 const write = (e, text) => { const g = G(); if (!pen?.id && g.list.length >= MOST) return say(w().full); const now = clock(g), old = pen?.id && g.list.find(x => x.id === pen.id), put = { ...e, id: old?.id ?? id(10), at: old?.at ?? now, t: now }; change(g, () => { g.list = [...g.list.filter(x => x.id !== put.id), put]; }); fresh = put.id; const open = pen; pen = null; if (open) back(); else draw(); say(text, { game: g.id, id: put.id, was: old ?? null }); };
 const ACTS = {
-  new() { begin(); }, back, lang() { lang = lang === 'zh' ? 'en' : 'zh'; ls.set('hjl-lang', lang); draw(); }, all() { home.all = true; draw(); },
+  new() { begin(); }, back, dice() { if (undice) return; say(''); history.pushState({ view, pen: pen && { k: pen.k }, dice: 1 }, ''); undice = bowl(w(), back); $('#page').inert = true; }, lang() { lang = lang === 'zh' ? 'en' : 'zh'; ls.set('hjl-lang', lang); draw(); }, all() { home.all = true; draw(); },
   async open(v) { go({ p: 'game', id: v }); const s = D.sums.find(s => s.id === v), g = D.games[v]; if (key && !D.dirty[v] && (!g || (s && s.v !== stamp(g)))) { try { await fetchOne(v); keep(); } catch { if (!g) state = 'waiting'; } if (view.id === v) draw(); } },
   // the settings
   seat(v) { const i = set.ppl.findIndex(p => who(p) === v); if (i >= 0) set.ppl.splice(i, 1); else if (set.ppl.length < 4) { const n = D.names.find(n => 'm' + n.id === v); set.ppl.push(n ? { m: n.id, name: n.name } : set.guests.find(p => who(p) === v)); } draw(); },
@@ -219,7 +223,7 @@ document.addEventListener('input', e => {
   else if (name?.startsWith('p.')) { const [, f, i] = name.split('.').map(Number), n = value.trim() === '' ? null : amount(Number(value.replace(',', '.'))), p = ed.pay[f], halved = x => x === null ? null : Math.round(x * 50) / 100; if (!i && p[1] === halved(p[0])) { p[1] = halved(n); $(`[name="p.${f}.1"]`).value = p[1] ?? ''; } p[i] = n; e.target.classList.toggle('bad', n === null); if (ed.pay[ed.fine.f][ed.fine.out ? 0 : 1] !== null) $('.x3').textContent = fineText(ed); }
 });
 document.addEventListener('keydown', e => { if (e.target.name === 'slide') { const to = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, Home: -9, End: 9 }[e.key]; if (!to) return; e.preventDefault(); const at = where(set.rate || 10) / 100, i = to > 0 ? Math.floor(at) + to : Math.ceil(at) + to; set.rate = STOPS[Math.max(0, Math.min(STOPS.length - 1, i))]; rated(); } else if (e.key === 'Enter' && ['rate', 'name'].includes(e.target.name)) e.target.blur(); });
-addEventListener('keydown', e => { if (e.key === 'Escape' && pen) back(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && (pen || undice)) back(); });
 
 draw(); sync(); if ('serviceWorker' in navigator) navigator.serviceWorker.register('/ledger/sw.js', { scope: '/ledger/' }).catch(() => {});
 if (new URLSearchParams(location.search).has('test')) window.__l = { D, get view() { return view; }, get pen() { return pen; }, get state() { return state; }, sync };
